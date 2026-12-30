@@ -12,7 +12,7 @@
 ![Local LLM](https://img.shields.io/badge/LLM-local%20only-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**Status:** Phase 1 — usable: contacts, interactions, suggestions, settings. See [ROADMAP.md](docs/ROADMAP.md).
+**Status:** Phase 1 built, plus outreach playbooks (prompt v3). See [ROADMAP.md](docs/ROADMAP.md).
 
 ## How it works
 
@@ -27,15 +27,18 @@ LLM endpoint **you** configure.
 
 ## In 30 seconds
 
-| Feature | What it means |
-|---|---|
-| **Contacts** | First/last name, company, role, email, phone, location, timezone — created in seconds. |
-| **Personal vs. business** | Every contact belongs to a `kind`: `personal`, `business`, or `both`. Filter, view, and score each network separately. |
-| **Likes / Dislikes / Traits** | Free-text lists per contact, plus optional structured tags. The raw material the agent reasons over. |
-| **Closeness** | How close you feel (0–10 or tiers: `acquaintance → trusted → inner circle`). |
-| **Priority / importance** | How much this connection matters to your network goals (0–10 / `low → high`). Distinct from closeness — someone can be distant but high-priority. |
-| **Relationship agent** | Talks to your **local LLM** (OpenAI-compatible endpoint, e.g. Ollama / LM Studio / vLLM) and returns 2–4 concrete, personalised suggestions: what to say, when, and why it fits *that* person. Two playbooks ([`docs/OUTREACH.md`](docs/OUTREACH.md)): **business** (engineering/tech: value first, public channels, asks) and **personal** (friends/family: memory-led, no agenda, private channels) — each with its own engine, prompt, cadence and red flags, selectable per contact. Channel, cadence and red-flag checks are enforced in code; if the model is down, a deterministic heuristic fallback keeps suggestions coming. |
-| **Extensible by design** | Interactions log, reminders, groups, import/export, and a plugin-style agent-tool layer are planned as later phases. |
+- 📇 **Contacts, in seconds** — name, kind (`personal` / `business` / `both`),
+  company, likes, dislikes, traits, notes, plus two separate 0–10 meters:
+  **closeness** and **priority**.
+- 💬 **Interaction log** — coffee, call, email… append-only, and it keeps
+  `last_contact_at` honest.
+- 🤖 **Relationship agent, two playbooks** — business (value first, public
+  channels, asks) or personal (memory-led, no agenda, private channels).
+  2–4 concrete next steps with a copy-paste draft, channel, timing, and a
+  rationale. If the model is down, a deterministic heuristic fallback
+  keeps suggestions coming. See [OUTREACH.md](docs/OUTREACH.md).
+- 🔒 **Local-first** — SQLite on your machine; suggestions, not automation.
+  The agent drafts. You decide and send.
 
 Full detail: [FEATURES.md](docs/FEATURES.md) · Why it's built this way: [PRINCIPLES.md](docs/PRINCIPLES.md)
 
@@ -62,6 +65,7 @@ in `backend/`, `npm test` in `frontend/`. More: [DEVELOPMENT.md](docs/DEVELOPMEN
 | Why it's built this way | [PRINCIPLES.md](docs/PRINCIPLES.md) |
 | The schema & API | [DATA_MODEL.md](docs/DATA_MODEL.md) |
 | Agent internals & guardrails | [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| The two outreach playbooks | [OUTREACH.md](docs/OUTREACH.md) |
 | The plan & non-goals | [PLAN.md](docs/PLAN.md) |
 | What's next | [ROADMAP.md](docs/ROADMAP.md) |
 

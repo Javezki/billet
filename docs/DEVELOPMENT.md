@@ -22,13 +22,16 @@ npm install
 npm run dev                 # proxies /api/* to the backend
 ```
 
-Python 3.11+ and Node 20+ are enough. The SQLite file defaults to
-`./billet.db` (override with `BILLET_DB_PATH`); it is gitignored.
+Python 3.11+ and Node 20+ are enough. The SQLite file defaults to an
+absolute path under `$XDG_DATA_HOME/billet/` (else
+`~/.local/share/billet/`); override with `BILLET_DB_PATH`. It is
+gitignored, and backups/migrations are handled by the store — see
+[ARCHITECTURE.md](ARCHITECTURE.md#storage-durability--backups).
 
 ## Test it
 
 ```bash
-cd backend && pytest          # 17 tests: contacts, LLM prompt/parsing, settings
+cd backend && pytest          # 48 tests: contacts, outreach engines, LLM, settings, durability/backups
 cd frontend && npm test       # 16 tests: formatting, city lookup
 ```
 
@@ -48,10 +51,11 @@ apply immediately. `.env` only seeds the first run.
 | `BILLET_LLM_MODEL` | *(empty)* | Model tag as served by your endpoint; pick one in Settings |
 | `BILLET_LLM_API_KEY` | *(empty)* | Only if your server requires one |
 | `BILLET_LLM_TIMEOUT_S` | `30` | Fail fast so the UI never hangs on a sleeping model |
-| `BILLET_DB_PATH` | `./billet.db` | SQLite file |
+| `BILLET_DB_PATH` | `$XDG_DATA_HOME/billet/billet.db` (else `~/.local/share/billet/billet.db`) | SQLite file; always absolute, so it doesn't depend on the launch directory |
 
 If the model is empty, `/health` reports `llm_configured: false` and the
-suggestion endpoint returns `503` — no silent cloud fallback.
+suggestion endpoint uses the heuristic playbook fallback instead of
+calling the model — no silent cloud fallback.
 
 ## API surface
 
@@ -62,7 +66,7 @@ FastAPI). Highlights:
 |---|---|
 | `POST /contacts` · `GET /contacts?kind=&search=&sort=` · `GET/PATCH/DELETE /contacts/{id}` | Contact CRUD, filtered/sorted |
 | `POST /contacts/{id}/interactions` · `GET /contacts/{id}/interactions` | Interaction log |
-| `POST /contacts/{id}/suggestions` · `GET /contacts/{id}/suggestions` | Ask the agent / latest cached set |
+| `POST /contacts/{id}/suggestions?lens=&focus=&channel=` · `GET /contacts/{id}/suggestions` | Ask the agent (lens/focus/channel validated against the resolved playbook) / latest cached set |
 | `GET` / `PATCH` `/settings/llm`, `GET /settings/llm/models`, `POST /settings/llm/test` | LLM configuration |
 | `GET /health`, `GET /export` | Status; JSON dump of all contacts + interactions |
 

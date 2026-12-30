@@ -99,8 +99,10 @@ be short and copy-paste ready; never invent facts about them.
 - **No auto-send.** Drafts only; the human copies/sends.
 - **Respect dislikes** — prompt rule + a unit test that the dislikes appear in
   the prompt and the "avoid" instruction is present.
-- **Degrade gracefully.** LLM down → CRUD still works; suggestion endpoint
-  returns a clear `503` and the UI shows the last cached suggestion.
+- **Degrade gracefully.** LLM down → CRUD still works; the suggestion
+  endpoint falls back to the lens's `heuristic_suggestions()`
+  (`source: "heuristic"`) instead of failing, and the UI can still show
+  the last cached suggestion.
 - **Token hygiene.** Prompt includes only the one contact + its interactions —
   never the whole address book.
 - **Determinism-ish.** `temperature: 0.7` for variety, but the JSON schema and

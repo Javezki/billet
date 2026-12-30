@@ -29,17 +29,24 @@ sorting use.
 ## The relationship agent
 
 Ask for suggestions on a contact and a local LLM returns **2–4 concrete
-next steps**: what to do, a short copy-paste-ready draft message, and why
-it fits *that* person. The prompt is built from their likes, dislikes,
-traits, notes, and the last 5 interactions — and explicitly never invents
-facts about them.
+next steps**: what to do, a short copy-paste-ready draft message, channel
+and timing, and why it fits *that* person. The prompt is built from their
+likes, dislikes, traits, notes, and the last 5 interactions — and
+explicitly never invents facts about them.
+
+There are **two playbooks** (prompt v3) — business and personal — each
+with its own engine, prompt, cadence, and red-flag checks, enforced in
+code. `kind: "both"` contacts use either lens, selectable per request.
+See [OUTREACH.md](OUTREACH.md), [OUTREACH_BUSINESS.md](OUTREACH_BUSINESS.md),
+and [OUTREACH_PERSONAL.md](OUTREACH_PERSONAL.md).
 
 - **Read-only and local only.** The agent talks to an OpenAI-compatible
   endpoint *you* configure (Ollama, LM Studio, llama.cpp, vLLM…), via the
   Settings page. Nothing leaves the machine except to that endpoint.
 - **Suggestions, not automation.** Drafts only; you copy and send.
-- **Graceful failure.** LLM down → CRUD keeps working; the endpoint
-  returns `503` and the last cached suggestion stays visible.
+- **Graceful failure.** LLM down → the endpoint falls back to a
+  deterministic heuristic playbook suggestion (`source: "heuristic"`),
+  so suggestions keep coming; CRUD never depends on the model.
 
 ## Not yet (Phase 2+)
 

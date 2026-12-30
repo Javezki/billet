@@ -21,11 +21,14 @@ The rules Billet is built by. The README states the promise; this file is
 
 - The only outbound call from the backend is to the LLM endpoint *you*
   configure. No telemetry, no third-party API in the data path.
-- If the LLM is down, CRUD still works — the suggestion endpoint returns
-  `503` and the UI degrades gracefully (see
+- If the LLM is down, CRUD still works — the suggestion endpoint falls
+  back to a deterministic heuristic playbook suggestion (see
   [ARCHITECTURE.md](ARCHITECTURE.md)).
 - The agent prompt includes only the one contact plus its recent
   interactions — never the whole address book. Token hygiene is a privacy
   property, not just a cost one.
+- Business and personal outreach are different activities, not one
+  activity with a tone knob. Each lens has its own prompt, cadence, and
+  red-flag checks (see [OUTREACH.md](OUTREACH.md)).
 - Design the data model so multi-user is *possible*, but don't build it.
   Single-user first (see [PLAN.md](PLAN.md) §4).

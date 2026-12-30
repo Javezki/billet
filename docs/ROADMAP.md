@@ -2,8 +2,8 @@
 
 | Phase | Focus | Deliverable | Status |
 |---|---|---|---|
-| **0** | Plan & scaffold | Docs + backend stub + repo | ✅ This commit |
-| **1** | Core | Contacts CRUD, interactions, local-LLM suggestions, minimal UI | 🔲 Next |
+| **0** | Plan & scaffold | Docs + backend stub + repo | ✅ Done |
+| **1** | Core | Contacts CRUD, interactions, local-LLM suggestions, web UI | ✅ Done |
 | **2** | Depth | Reminders, groups/tags, dashboard "who needs love", CSV import | 🔲 |
 | **—** | Outreach playbooks | Business (`docs/OUTREACH_BUSINESS.md`) + personal (`docs/OUTREACH_PERSONAL.md`) engines in `app/outreach/`, two LLM prompts, lens-aware API + UI, prompt v3 | ✅ |
 | **3** | Intelligence | Outcome feedback loop, staleness decay, graph view | 🔲 |

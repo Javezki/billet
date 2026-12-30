@@ -1,0 +1,100 @@
+# Billet — Data Model
+
+Storage: **SQLite** via SQLAlchemy (or plain `sqlite3` if we keep it dependency-light).
+All timestamps UTC ISO-8601. IDs: UUID v4 strings.
+
+## Entities
+
+### `contacts`
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | UUID PK | |
+| `first_name` | text, required | |
+| `last_name` | text, nullable | |
+| `display_name` | text, computed | `first + last` or `preferred_name` |
+| `preferred_name` | text, nullable | How they want to be addressed |
+| `kind` | enum | **`personal` \| `business` \| `both`** — the personal/business separation. Default `personal`. |
+| `company` | text, nullable | Business context; free text, no separate companies table in v1 |
+| `role` / `title` | text, nullable | |
+| `email`, `phone`, `location`, `timezone` | text, nullable | |
+| `website`, `social` | text/JSON, nullable | e.g. `{"linkedin": "..."}` |
+| `likes` | JSON list[str] | e.g. `["espresso", "Dune", "trail running"]` |
+| `dislikes` | JSON list[str] | e.g. `["small talk about crypto", "group chats"]` |
+| `traits` | JSON list[str] | Short descriptors: `["funny", "detail-oriented", "mentor"]` |
+| `notes` | text, nullable | Free-form memory dump |
+| `closeness` | int 0–10, default 3 | **How close** you feel. Derived tier shown in UI: 0–2 Acquaintance, 3–5 Friend, 6–8 Trusted, 9–10 Inner circle. |
+| `priority` | int 0–10, default 3 | **Importance to your network** — separate axis from closeness. Drives "who needs attention" sorting. |
+| `last_contact_at` | timestamp, nullable | Denormalised from latest interaction (kept in sync by the API) |
+| `next_checkin_at` | timestamp, nullable | Reminder target (Phase 2) |
+| `tags` | JSON list[str] | Phase 2 groups; stored now, UI later |
+| `created_at`, `updated_at` | timestamp | |
+
+**Validation rules (API layer):**
+- `closeness` and `priority` must be 0–10 integers.
+- At least one of `first_name` / `preferred_name` required.
+- `likes`/`dislikes`/`traits` are lists of non-empty strings; deduped, case-insensitive.
+
+### `interactions`
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | UUID PK | |
+| `contact_id` | FK → contacts, cascade delete | |
+| `occurred_at` | timestamp, required | |
+| `channel` | enum | `in_person \| call \| email \| message \| video \| event \| other` |
+| `summary` | text, nullable | One-liner |
+| `notes` | text, nullable | Detail |
+| `created_at` | timestamp | |
+
+Append-only in v1 (corrections = new entry). The agent reads the last N (default 5)
+interactions as context.
+
+### `suggestions` (cache / audit)
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | UUID PK | |
+| `contact_id` | FK → contacts | |
+| `generated_at` | timestamp | |
+| `model` | text | Which local model produced it |
+| `suggestions` | JSON list | `[{"title": str, "detail": str, "draft": str?, "rationale": str}]` |
+| `status` | enum | `fresh \| accepted \| dismissed \| done` |
+
+Lets the UI show the last suggestion without re-calling the LLM, and (Phase 3)
+lets the agent learn which suggestions you actually used.
+
+### (Phase 2+) `groups` / `group_members`
+
+Tags cover this in v1; promote to a real table only when groups need membership
+metadata (owner, colour, description).
+
+## API sketch (Phase 1)
+
+```
+POST   /contacts                      create
+GET    /contacts?kind=personal|business|both|all&search=&sort=priority|closeness|last_contact
+GET    /contacts/{id}                 detail (incl. recent interactions + latest suggestion)
+PATCH  /contacts/{id}                 update
+DELETE /contacts/{id}
+POST   /contacts/{id}/interactions    log interaction
+POST   /contacts/{id}/suggestions     ask local LLM (returns cached if <1h old? — TBD)
+GET    /contacts/{id}/suggestions     latest cached
+GET    /health                        {"status": "ok", "llm_configured": bool}
+GET    /export                        JSON dump of all contacts + interactions
+```
+
+## Example contact (JSON)
+
+```json
+{
+  "first_name": "Maya", "last_name": "Chen", "preferred_name": "Maya",
+  "kind": "both", "company": "Northwind Robotics", "title": "VP Product",
+  "email": "maya@example.com", "timezone": "America/Vancouver",
+  "likes": ["espresso", "Dune", "trail running", "jazz"],
+  "dislikes": ["cold calls", "crypto talk"],
+  "traits": ["funny", "detail-oriented", "great connector"],
+  "notes": "Met at Hackathon 2024. Loves helping early-stage founders.",
+  "closeness": 7, "priority": 8, "last_contact_at": "2026-12-20T18:00:00Z"
+}
+```

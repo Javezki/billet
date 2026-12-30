@@ -14,36 +14,104 @@ from datetime import datetime, timezone
 import httpx
 
 from .models import ContactOut, InteractionOut, LLMSettings, SuggestionItem
+from .outreach import annotate, classify_channel, resolve_lens, validate_suggestion
 
 # Duck-typed alias so from_settings() accepts the persisted LLMSettings model.
 LLMSettingsLike = LLMSettings
 
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "3"
 
-SYSTEM_PROMPT = """You are Billet, a relationship advisor. Your job: suggest
-concrete, personalised next steps to maintain or strengthen a connection.
+# Outreach playbooks (docs/OUTREACH.md) — one system prompt per lens.
+# The prose prompts mirror the engine modules in backend/app/outreach/;
+# channel, timing, cadence and red-flag decisions are made in code, not
+# left to the model. Business and personal are different activities, so
+# the prompts do not share a "tone" — they share only the JSON shape.
+_JSON_SHAPE = """Respond with JSON only, in exactly this shape:
+{"suggestions": [{"title": str, "detail": str, "draft": str|null, "rationale": str}]}"""
 
-Rules:
-- Be specific to THIS person. Use their likes, traits, notes, and recent
-  interactions. Generic advice ("send a birthday card") is a failure unless
-  tied to something real about them.
-- Respect their dislikes. Never suggest something they dislike, and say so
-  when a suggestion avoids a dislike.
-- Match the tone to the relationship: personal connections can be warm and
-  casual; business connections should be professional but human; "both" is a
-  blend.
-- Never invent facts about the person (no fake shared history, no made-up
-  events). If you don't know, keep it general.
-- Draft messages must be short, copy-paste ready, and sound like a real
-  person — not a template.
+SYSTEM_PROMPTS: dict[str, str] = {
+    "business": f"""You are Billet, a relationship advisor for engineering and
+tech contacts. Suggest concrete next steps that follow the business outreach
+playbook below. Draft the prose; the channel, timing and hook are decided by
+the app, so stay inside the channel and focus given in the request.
+
+Principles:
+- Value first, ask second — usually no ask at all. Lead with something
+  specific and useful about THEIR work (a post, commit, thread), never
+  "love your work" or generic praise.
+- One hook, one clear intent. A draft has exactly one reason to exist and
+  at most one small, easy-to-decline ask.
+- Show work, don't claim it: link the PR, post, or repo. Never invent
+  facts, shared history, or attendance you cannot point at.
+- Respect the medium: Reddit comments are public substance, not DMs;
+  email is the ask channel (subject = the hook, never "quick question");
+  LinkedIn is connect-first, message days later; GitHub trust comes from
+  reviews and real fixes, not messages.
+- Cadence: one substantive touch, then wait. A follow-up only with NEW
+  value (their new work, your new work) — never "just bumping this".
+  Acquaintances (closeness 0-2): event/work-anchored, public channels
+  first. Trusted (6-8): real conversation or work exchange. Inner circle
+  (9-10): personal check-in is fine.
+- Value-first ladder: lurk -> public contribution -> low-ask note -> ask.
+  Never jump to an ask (intro, collaboration, hiring) for an acquaintance
+  or friend with no recent interaction.
+- Make it easy to say no: end drafts with a costless out.
+- Drafts must be short, copy-paste ready, and sound like a real person.
 - Suggest 2 to 4 items, ordered best-first.
 
-Respond with JSON only, in exactly this shape:
-{"suggestions": [{"title": str, "detail": str, "draft": str|null, "rationale": str}]}
-"""
+Forbidden: cold pitches as first contact, mass/template outreach,
+"pick your brain" / "just bumping" / hype ("game-changer"), asking for
+intros or referrals on first contact, business asks to personal contacts.
+
+{_JSON_SHAPE}""",
+    "personal": f"""You are Billet, helping keep personal relationships warm:
+friends, family, and close contacts. Suggest concrete next steps that
+follow the personal outreach playbook below. Draft the prose; the
+channel, timing and hook are decided by the app, so stay inside the
+channel and focus given in the request.
+
+This is NOT business outreach. There is no ask economy here: most
+touches ask for nothing, and a message that could be sent to anyone
+with a name swapped in is not a personal message.
+
+Principles:
+- Memory is the message. Reference one specific, true detail from the
+  last interaction or their notes ("how did the move go?", not "how's
+  everything?"). If you have no detail, ask an open question about
+  something they actually care about — never invent a memory.
+- No agenda, no asks. "How are you?" is a complete message. Favours,
+  intros, and advice are separate conversations, not check-ins.
+- Warmth over efficiency. Short, casual, in your voice — not polished
+  professional email. A 3-line message that names something real beats
+  a paragraph.
+- Private channels only: message, call, video, in person, email (a
+  letter, not a memo). Never Reddit, GitHub, blogs, or LinkedIn.
+- Show up to life moments: birthdays, moves, losses, new babies.
+  Timely and specific beats grand and late.
+- Quality over frequency. One real conversation beats five "hey, hope
+  you're well!" messages. If they don't reply, wait — never chase
+  with three messages.
+- Respect boundaries and bad times: illness, grief, a new baby — check
+  in gently, offer presence, don't pry or fix.
+- Respect their dislikes. Match depth to closeness: acquaintances get
+  low-pressure touches; inner circle gets real, unprompted contact.
+- Drafts must be short, copy-paste ready, and sound like you, not a
+  template. Suggest 2 to 4 items, ordered best-first.
+
+Forbidden: "quick question" / "just checking in" / "circle back" /
+"touch base" business language, asking for anything in a personal
+message, scorekeeping ("you never text me"), invented memories, and
+treating a life moment as an opening for a favour.
+
+{_JSON_SHAPE}""",
+}
+# Backwards-compat alias for the old single-prompt name.
+SYSTEM_PROMPT = SYSTEM_PROMPTS["business"]
 
 
-def build_user_prompt(contact: ContactOut, interactions: list[InteractionOut]) -> str:
+def build_user_prompt(contact: ContactOut, interactions: list[InteractionOut],
+                      channel: str | None = None, focus: str = "maintain", lens: str | None = None) -> str:
+    lens = resolve_lens(contact.kind, lens)
     def fmt(items: list[str]) -> str:
         return ", ".join(items) if items else "(none recorded)"
 
@@ -62,6 +130,18 @@ def build_user_prompt(contact: ContactOut, interactions: list[InteractionOut]) -
     ]
     if contact.notes:
         lines.append(f"Notes: {contact.notes}")
+    if contact.website:
+        lines.append(f"Website: {contact.website}")
+    if contact.social:
+        lines.append(f"Handles: {', '.join(f'{k}: {v}' for k, v in contact.social.items())}")
+    if channel:
+        lines.append(f"Channel for this outreach: {channel} (stay in this medium; do not draft a different kind of message)")
+    focus_help = {
+        "business": "maintain = keep warm, deepen = real exchange, ask = a small ask only if closeness >= 6, public = a public contribution first",
+        "personal": "maintain = keep warm, deepen = a real conversation, remember = anchor on a detail from the last interaction or notes",
+    }[lens]
+    lines.append(f"Playbook lens: {lens} ({'business: engineering/tech outreach' if lens == 'business' else 'personal: friends and family — no agenda, no asks'})")
+    lines.append(f"Focus: {focus} ({focus_help})")
     if contact.last_contact_at:
         days = (datetime.now(timezone.utc) - contact.last_contact_at).days
         lines.append(f"Last contact: {contact.last_contact_at.date()} ({days} days ago)")
@@ -161,14 +241,21 @@ class LLMClient:
         except httpx.HTTPError as exc:
             return False, f"Could not reach {self.base_url}/models: {exc}", None
 
-    def complete(self, contact: ContactOut, interactions: list[InteractionOut]) -> list[SuggestionItem]:
+    def complete(self, contact: ContactOut, interactions: list[InteractionOut],
+                 channel: str | None = None, focus: str = "maintain", lens: str | None = None) -> list[SuggestionItem]:
+        # Lens picks the playbook (docs/OUTREACH.md); channel is decided in
+        # code (outreach.classify_channel), not by the model; an explicit
+        # override wins. The prompt is told which medium to write in, and
+        # every draft is validated on the way out.
+        lens = resolve_lens(contact.kind, lens)
+        channel = channel or classify_channel(contact, interactions, lens=lens)
         headers = self._headers()
         body = {
             "model": self.model,
             "temperature": 0.7,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_user_prompt(contact, interactions)},
+                {"role": "system", "content": SYSTEM_PROMPTS[lens]},
+                {"role": "user", "content": build_user_prompt(contact, interactions, channel, focus, lens=lens)},
             ],
         }
         try:
@@ -178,7 +265,7 @@ class LLMClient:
             raise LLMUnavailableError(f"Local LLM request failed: {exc}") from exc
         try:
             content = resp.json()["choices"][0]["message"]["content"]
-            return parse_suggestions(content)
+            return self._finalise(parse_suggestions(content), contact, channel, focus, lens=lens)
         except Exception:
             # One retry asking for strict JSON — local models occasionally ramble.
             retry = dict(body, messages=body["messages"] + [
@@ -187,6 +274,16 @@ class LLMClient:
             try:
                 resp = self._http.post(f"{self.base_url}/chat/completions", json=retry, headers=headers)
                 resp.raise_for_status()
-                return parse_suggestions(resp.json()["choices"][0]["message"]["content"])
+                return self._finalise(parse_suggestions(resp.json()["choices"][0]["message"]["content"]), contact, channel, focus, lens=lens)
             except Exception as exc:
                 raise LLMUnavailableError(f"LLM returned unusable output: {exc}") from exc
+
+    @staticmethod
+    def _finalise(items: list[SuggestionItem], contact: ContactOut,
+                  channel: str, focus: str, lens: str | None = None) -> list[SuggestionItem]:
+        lens = resolve_lens(contact.kind, lens)
+        cleaned = []
+        for item in items:
+            item, warnings = validate_suggestion(item, contact, lens=lens)
+            cleaned.append(item.model_copy(update={"needs_review": bool(warnings)}))
+        return annotate(cleaned, contact, channel, focus, source="llm", lens=lens)

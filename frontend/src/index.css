@@ -303,6 +303,9 @@ textarea { min-height: 76px; resize: vertical; }
 .actions-row { display: flex; gap: 10px; margin: 18px 0; flex-wrap: wrap; }
 .suggestion { background: var(--info-bg); border: 1px solid rgba(127, 168, 201, 0.35); color: var(--info); padding: 11px 14px; border-radius: var(--radius-sm); font-size: 14px; margin-bottom: 16px; }
 .suggestion b { color: var(--text); }
+.suggestion-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.suggestion-meta .tag { background: var(--surface-inset); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: capitalize; }
+.suggestion-meta .tag.warn { color: var(--warn); border-color: rgba(224, 164, 88, 0.5); }
 
 /* --- Settings ------------------------------------------------------------- */
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 22px; }

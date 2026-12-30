@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 
 from .llm import LLMClient, LLMUnavailableError
+from .outreach import playbook as playbook_for, resolve_lens
 from .models import (
     ContactCreate,
     ContactOut,
@@ -149,21 +150,47 @@ def list_interactions(contact_id: str, limit: int = Query(default=10, ge=1, le=5
 
 
 @app.post("/contacts/{contact_id}/suggestions", response_model=SuggestionSet)
-def generate_suggestions(contact_id: str) -> SuggestionSet:
+def generate_suggestions(
+    contact_id: str,
+    lens: Literal["business", "personal"] | None = None,
+    focus: str = "maintain",
+    channel: str | None = None,
+) -> SuggestionSet:
+    # focus/channel are validated against the *resolved* playbook's own
+    # sets — e.g. `ask`/`public` do not exist in the personal playbook.
     store = get_store()
     contact = store.get_contact(contact_id)
     if contact is None:
         raise HTTPException(404, "contact not found")
+    lens = resolve_lens(contact.kind, lens)
+    engine = playbook_for(contact.kind, lens)
+    if focus not in engine.FOCUSES:
+        raise HTTPException(422, f"focus {focus!r} not valid for the {lens} playbook (expected one of {engine.FOCUSES})")
+    if channel is not None and channel not in engine.CHANNELS:
+        raise HTTPException(422, f"channel {channel!r} not valid for the {lens} playbook (expected one of {engine.CHANNELS})")
+    interactions = store.list_interactions(contact_id, limit=5)
     try:
-        items = get_llm().complete(contact, store.list_interactions(contact_id, limit=5))
-    except LLMUnavailableError as exc:
-        raise HTTPException(503, f"agent unavailable: {exc}") from exc
-    result = SuggestionSet(
-        contact_id=contact_id,
-        generated_at=datetime.now(timezone.utc),
-        model=get_llm().model,
-        suggestions=items,
-    )
+        items = get_llm().complete(contact, interactions, channel=channel, focus=focus, lens=lens)
+        result = SuggestionSet(
+            contact_id=contact_id,
+            generated_at=datetime.now(timezone.utc),
+            model=get_llm().model,
+            suggestions=items,
+            source="llm",
+            playbook=lens,
+        )
+    except LLMUnavailableError:
+        # Degrade gracefully: playbook-shaped heuristic suggestions instead
+        # of a 503, so the panel stays useful when the local model is down.
+        # heuristic_suggestions() already annotates channel/timing/hook.
+        result = SuggestionSet(
+            contact_id=contact_id,
+            generated_at=datetime.now(timezone.utc),
+            model="playbook-fallback",
+            suggestions=engine.heuristic_suggestions(contact, interactions, focus=focus, channel=channel),
+            source="heuristic",
+            playbook=lens,
+        )
     store.save_suggestion_set(result.model_dump(mode="json"))
     return result
 

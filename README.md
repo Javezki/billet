@@ -27,15 +27,15 @@ LLM endpoint **you** configure.
 
 ## In 30 seconds
 
-- 📇 **Contacts, in seconds** — name, kind (`personal` / `business` / `both`),
-  company, likes, dislikes, traits, notes, plus two separate 0–10 meters:
-  **closeness** and **priority**.
-- 💬 **Interaction log** — coffee, call, email… append-only, and it keeps
-  `last_contact_at` honest.
-- 🤖 **Relationship agent** — 2–4 concrete next steps with a copy-paste draft
-  and a rationale, grounded in that person's actual likes and dislikes.
-- 🔒 **Local-first** — SQLite on your machine; suggestions, not automation.
-  The agent drafts. You decide and send.
+| Feature | What it means |
+|---|---|
+| **Contacts** | First/last name, company, role, email, phone, location, timezone — created in seconds. |
+| **Personal vs. business** | Every contact belongs to a `kind`: `personal`, `business`, or `both`. Filter, view, and score each network separately. |
+| **Likes / Dislikes / Traits** | Free-text lists per contact, plus optional structured tags. The raw material the agent reasons over. |
+| **Closeness** | How close you feel (0–10 or tiers: `acquaintance → trusted → inner circle`). |
+| **Priority / importance** | How much this connection matters to your network goals (0–10 / `low → high`). Distinct from closeness — someone can be distant but high-priority. |
+| **Relationship agent** | Talks to your **local LLM** (OpenAI-compatible endpoint, e.g. Ollama / LM Studio / vLLM) and returns 2–4 concrete, personalised suggestions: what to say, when, and why it fits *that* person. Two playbooks ([`docs/OUTREACH.md`](docs/OUTREACH.md)): **business** (engineering/tech: value first, public channels, asks) and **personal** (friends/family: memory-led, no agenda, private channels) — each with its own engine, prompt, cadence and red flags, selectable per contact. Channel, cadence and red-flag checks are enforced in code; if the model is down, a deterministic heuristic fallback keeps suggestions coming. |
+| **Extensible by design** | Interactions log, reminders, groups, import/export, and a plugin-style agent-tool layer are planned as later phases. |
 
 Full detail: [FEATURES.md](docs/FEATURES.md) · Why it's built this way: [PRINCIPLES.md](docs/PRINCIPLES.md)
 

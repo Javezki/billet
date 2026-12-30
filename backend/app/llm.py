@@ -13,7 +13,10 @@ from datetime import datetime, timezone
 
 import httpx
 
-from .models import ContactOut, InteractionOut, SuggestionItem
+from .models import ContactOut, InteractionOut, LLMSettings, SuggestionItem
+
+# Duck-typed alias so from_settings() accepts the persisted LLMSettings model.
+LLMSettingsLike = LLMSettings
 
 PROMPT_VERSION = "1"
 
@@ -98,6 +101,12 @@ class LLMUnavailableError(RuntimeError):
 
 
 class LLMClient:
+    """Configured from persisted settings (see main.get_llm / Store.get_llm_settings).
+
+    `from_settings()` is the production constructor; the bare constructor
+    still accepts explicit values so tests can inject a MockTransport client.
+    """
+
     def __init__(
         self,
         base_url: str | None = None,
@@ -106,14 +115,54 @@ class LLMClient:
         timeout_s: float | None = None,
         http_client: httpx.Client | None = None,
     ):
-        self.base_url = (base_url or os.environ.get("BILLET_LLM_BASE_URL", "http://localhost:11434/v1")).rstrip("/")
-        self.model = model or os.environ.get("BILLET_LLM_MODEL", "llama3.1:8b")
+        self.base_url = (base_url or os.environ.get("BILLET_LLM_BASE_URL", "http://localhost:8088/v1")).rstrip("/")
+        self.model = model if model is not None else os.environ.get("BILLET_LLM_MODEL", "")
         self.api_key = api_key if api_key is not None else os.environ.get("BILLET_LLM_API_KEY", "")
         self.timeout_s = timeout_s if timeout_s is not None else float(os.environ.get("BILLET_LLM_TIMEOUT_S", "30"))
         self._http = http_client or httpx.Client(timeout=self.timeout_s)
 
+    @classmethod
+    def from_settings(cls, settings: "LLMSettingsLike", http_client: httpx.Client | None = None) -> "LLMClient":
+        return cls(
+            base_url=settings.base_url,
+            model=settings.model,
+            api_key=settings.api_key,
+            timeout_s=settings.timeout_s,
+            http_client=http_client,
+        )
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+    def list_models(self) -> list[str]:
+        """GET {base}/models — works with OpenAI-compatible servers (incl. Ollama :8088).
+
+        Returns [] (not an exception) when the server is unreachable, so the
+        Settings UI can still show custom models and degrade gracefully.
+        """
+        try:
+            resp = self._http.get(f"{self.base_url}/models", headers=self._headers())
+            resp.raise_for_status()
+            data = resp.json().get("data", [])
+            return sorted({m.get("id", "") for m in data if isinstance(m, dict) and m.get("id")})
+        except Exception:
+            return []
+
+    def ping(self) -> tuple[bool, str, int | None]:
+        """Cheap reachability check: GET /models. Returns (ok, message, latency_ms)."""
+        import time
+
+        start = time.monotonic()
+        try:
+            resp = self._http.get(f"{self.base_url}/models", headers=self._headers())
+            resp.raise_for_status()
+            count = len(resp.json().get("data", []))
+            return True, f"Connected — server reports {count} model(s).", round((time.monotonic() - start) * 1000)
+        except httpx.HTTPError as exc:
+            return False, f"Could not reach {self.base_url}/models: {exc}", None
+
     def complete(self, contact: ContactOut, interactions: list[InteractionOut]) -> list[SuggestionItem]:
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        headers = self._headers()
         body = {
             "model": self.model,
             "temperature": 0.7,

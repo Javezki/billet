@@ -4,7 +4,6 @@ Run:  uvicorn app.main:app --reload --port 8000
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -18,6 +17,10 @@ from .models import (
     ContactUpdate,
     InteractionCreate,
     InteractionOut,
+    LLMSettingsOut,
+    LLMSettingsUpdate,
+    LLMTestResult,
+    ModelInfo,
     SuggestionSet,
 )
 from .store import Store
@@ -26,7 +29,6 @@ load_dotenv()
 
 app = FastAPI(title="Billet", version="0.1.0")
 _store: Store | None = None
-_llm: LLMClient | None = None
 
 
 def get_store() -> Store:
@@ -37,15 +39,62 @@ def get_store() -> Store:
 
 
 def get_llm() -> LLMClient:
-    global _llm
-    if _llm is None:
-        _llm = LLMClient()
-    return _llm
+    """Rebuilt from persisted settings on every call, so Settings changes
+    (base URL / model / timeout) take effect immediately — no restart needed."""
+    return LLMClient.from_settings(get_store().get_llm_settings())
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "llm_configured": bool(os.environ.get("BILLET_LLM_BASE_URL"))}
+    settings = get_store().get_llm_settings()
+    return {
+        "status": "ok",
+        "llm_configured": bool(settings.model),
+        "llm_base_url": settings.base_url,
+        "llm_model": settings.model,
+    }
+
+
+# --- LLM settings ---------------------------------------------------------
+# User-configurable in the Settings UI. GET never exposes the API key.
+@app.get("/settings/llm", response_model=LLMSettingsOut)
+def get_llm_settings() -> LLMSettingsOut:
+    return Store.llm_settings_out(get_store().get_llm_settings())
+
+
+@app.patch("/settings/llm", response_model=LLMSettingsOut)
+def update_llm_settings(patch: LLMSettingsUpdate) -> LLMSettingsOut:
+    return Store.llm_settings_out(get_store().update_llm_settings(patch))
+
+
+@app.get("/settings/llm/models", response_model=list[ModelInfo])
+def list_models() -> list[ModelInfo]:
+    """Server-discovered models (GET {base}/models) merged with user-added
+    custom models. `selected` marks the currently active model. The server
+    list is best-effort: if the LLM is down, custom models still come back."""
+    settings = get_store().get_llm_settings()
+    discovered = LLMClient.from_settings(settings).list_models()
+    seen: set[str] = set()
+    out: list[ModelInfo] = []
+    for model_id in discovered:
+        if model_id not in seen:
+            seen.add(model_id)
+            out.append(ModelInfo(id=model_id, source="server", selected=model_id == settings.model))
+    for model_id in settings.custom_models:
+        if model_id not in seen:
+            seen.add(model_id)
+            out.append(ModelInfo(id=model_id, source="custom", selected=model_id == settings.model))
+    return out
+
+
+@app.post("/settings/llm/test", response_model=LLMTestResult)
+def test_llm() -> LLMTestResult:
+    client = get_llm()
+    ok, message, latency_ms = client.ping()
+    return LLMTestResult(
+        ok=ok, base_url=client.base_url, model=client.model, message=message, latency_ms=latency_ms
+    )
+
 
 
 @app.post("/contacts", response_model=ContactOut, status_code=201)

@@ -77,8 +77,8 @@ locked, LLM client interface.
 
 | # | Question | Recommendation | Status |
 |---|---|---|---|
-| D1 | Local LLM server? (Ollama, LM Studio, vLLM…) | Any **OpenAI-compatible** endpoint; default `http://localhost:11434/v1` (Ollama) | Open — confirm yours |
-| D2 | Frontend stack? | Plain **htmx + Tailwind** (fast, no build step) or **React/Vite** (more room to grow) | Open |
+| D1 | Local LLM server? (Ollama, LM Studio, vLLM…) | Any **OpenAI-compatible** endpoint; default `http://localhost:8088/v1` (user's deploy). Endpoint + model are user-configurable in the Settings UI, persisted server-side — never hardcoded | Decided |
+| D2 | Frontend stack? | **React + Vite** (TypeScript) SPA against the API, `/api` proxied in dev | Decided |
 | D3 | Backend language? | **Python + FastAPI + SQLite** (agent/LLM ecosystem, quick to iterate) | Proposed |
 | D4 | Closeness scale? | 0–10 integer + derived tier label (Acquaintance / Friend / Trusted / Inner circle) | Proposed |
 | D5 | Privacy posture? | Local-only by default; export anytime | Proposed |

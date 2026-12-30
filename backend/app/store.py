@@ -13,11 +13,16 @@ from pathlib import Path
 from typing import Any
 
 from .models import (
+    DEFAULT_LLM_BASE_URL,
+    DEFAULT_LLM_TIMEOUT_S,
     ContactCreate,
     ContactOut,
     ContactUpdate,
     InteractionCreate,
     InteractionOut,
+    LLMSettings,
+    LLMSettingsOut,
+    LLMSettingsUpdate,
     closeness_tier,
 )
 
@@ -47,6 +52,10 @@ CREATE INDEX IF NOT EXISTS idx_contacts_created ON contacts(created_at DESC);
 -- occurred_at lives inside the JSON `data` blob, so only index the FK column.
 CREATE INDEX IF NOT EXISTS idx_interactions_contact ON interactions(contact_id);
 CREATE INDEX IF NOT EXISTS idx_suggestions_contact ON suggestions(contact_id, generated_at DESC);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    data TEXT NOT NULL            -- JSON blob (LLMSettings fields)
+);
 """
 
 
@@ -210,3 +219,46 @@ class Store:
                 (contact_id,),
             ).fetchone()
         return json.loads(row["data"]) if row else None
+
+    # --- LLM settings ----------------------------------------------------
+    # Persisted so the Settings UI survives restarts. Env vars seed the very
+    # first run only; afterwards the DB wins. Single row, key = "llm".
+    def get_llm_settings(self) -> LLMSettings:
+        with _connect(self.path) as conn:
+            row = conn.execute(
+                "SELECT data FROM settings WHERE key = 'llm'"
+            ).fetchone()
+        if row:
+            try:
+                return LLMSettings(**json.loads(row[0]))
+            except Exception:
+                pass  # corrupt row -> fall through to defaults
+        return LLMSettings(
+            base_url=os.environ.get("BILLET_LLM_BASE_URL", DEFAULT_LLM_BASE_URL),
+            model=os.environ.get("BILLET_LLM_MODEL", ""),
+            api_key=os.environ.get("BILLET_LLM_API_KEY", ""),
+            timeout_s=float(os.environ.get("BILLET_LLM_TIMEOUT_S", DEFAULT_LLM_TIMEOUT_S)),
+        )
+
+    def update_llm_settings(self, patch: LLMSettingsUpdate) -> LLMSettings:
+        current = self.get_llm_settings()
+        merged = LLMSettings(
+            **{**current.model_dump(), **patch.model_dump(exclude_unset=True)}
+        )
+        with _connect(self.path) as conn:
+            conn.execute(
+                "INSERT INTO settings (key, data) VALUES ('llm', ?) "
+                "ON CONFLICT(key) DO UPDATE SET data = excluded.data",
+                (merged.model_dump_json(),),
+            )
+        return merged
+
+    @staticmethod
+    def llm_settings_out(settings: LLMSettings) -> LLMSettingsOut:
+        return LLMSettingsOut(
+            base_url=settings.base_url,
+            model=settings.model,
+            has_api_key=bool(settings.api_key),
+            timeout_s=settings.timeout_s,
+            custom_models=settings.custom_models,
+        )

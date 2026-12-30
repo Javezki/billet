@@ -11,8 +11,7 @@ import app.main as main
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("BILLET_DB_PATH", str(tmp_path / "test.db"))
-    main._store = None
-    main._llm = None
+    main._store = None  # LLM settings are re-read from the store on every call
     return TestClient(main.app)
 
 

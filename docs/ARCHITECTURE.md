@@ -24,7 +24,7 @@ into good next-step suggestions.
 
 | Var | Default | Meaning |
 |---|---|---|
-| `BILLET_LLM_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible base URL (Ollama's is `:11434/v1`) |
+| `BILLET_LLM_BASE_URL` | `http://localhost:8088/v1` | First-run seed only; the Settings UI (persisted) is the source of truth |
 | `BILLET_LLM_MODEL` | `llama3.1:8b` | Model tag / name as served by your endpoint |
 | `BILLET_LLM_API_KEY` | *(empty)* | Only if your server requires one (LM Studio / vLLM often don't) |
 | `BILLET_LLM_TIMEOUT_S` | `30` | Fail fast so the UI never hangs on a sleeping model |
@@ -99,14 +99,16 @@ backend/
 Keep `store.py` on stdlib `sqlite3` until queries get complex — fewer moving
 parts for a single-user tool. Promote to SQLAlchemy only with a concrete need.
 
-## Frontend (decision pending — PLAN.md D2)
+## Frontend — React + Vite (decided)
 
-- **Option A — htmx + Tailwind via CDN, server-rendered templates:** fastest to
-  a working UI, zero build step, easy to extend.
-- **Option B — React + Vite SPA against the API:** more work upfront, better
-  for the network graph (Phase 2) and richer interactions.
-
-Recommendation: start with A for Phase 1, revisit before the graph view.
+SPA in `frontend/` (React 19 + TypeScript, react-router). In dev, Vite proxies
+`/api/*` to the FastAPI backend (`VITE_API_PROXY`, default `:8000`), so no CORS
+or baked-in API URL. The Settings page is the single place the LLM base URL,
+model, API key, and timeout are configured: `GET/PUT /settings/llm` (persisted
+in SQLite), `GET /settings/llm/models` (server-discovered merged with user-added
+custom models), `POST /settings/llm/test` (reachability check). The backend
+rebuilds its `LLMClient` from persisted settings on every request, so changes
+apply immediately.
 
 ## Deployment
 

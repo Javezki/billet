@@ -31,8 +31,15 @@ uvicorn app.main:app --reload --port 8000
 # GET  http://localhost:8000/health
 ```
 
-Frontend: see `frontend/` (not yet scaffolded — planned as a lightweight web UI;
-see PLAN.md §4 for the decision to make).
+Frontend: React + Vite (TypeScript), in `frontend/`. In dev it proxies
+`/api/*` to the backend:
+
+```bash
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+LLM endpoint and model are configured in the app's **Settings** page (persisted
+server-side, default `http://localhost:8088/v1`), not hardcoded.
 
 ## Design principles
 

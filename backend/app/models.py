@@ -138,3 +138,85 @@ class SuggestionSet(BaseModel):
     model: str
     suggestions: list[SuggestionItem]
     status: Literal["fresh", "accepted", "dismissed", "done"] = "fresh"
+
+
+# --- LLM settings ---------------------------------------------------------
+# User-configurable via the Settings UI. Persisted in SQLite (see store.py);
+# env vars are only the first-run defaults. The API key is never returned in
+# full by GET — only whether one is set.
+
+DEFAULT_LLM_BASE_URL = "http://localhost:8088/v1"
+DEFAULT_LLM_TIMEOUT_S = 30.0
+
+
+class LLMSettings(BaseModel):
+    base_url: str = DEFAULT_LLM_BASE_URL
+    model: str = ""
+    api_key: str = ""
+    timeout_s: float = Field(default=DEFAULT_LLM_TIMEOUT_S, gt=0, le=300)
+    custom_models: list[str] = Field(default_factory=list)
+
+    @field_validator("base_url", mode="before")
+    @classmethod
+    def _normalise_base_url(cls, value: str) -> str:
+        url = (value or "").strip().rstrip("/")
+        if url and not url.endswith("/v1"):
+            url += "/v1"
+        return url
+
+    @field_validator("model", "api_key", mode="before")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return (value or "").strip()
+
+    @field_validator("custom_models", mode="after")
+    @classmethod
+    def _clean_custom_models(cls, values: list[str]) -> list[str]:
+        return _clean_str_list(values)
+
+
+class LLMSettingsUpdate(BaseModel):
+    """PATCH semantics; `model` may be set to any string (discovered or custom)."""
+
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    timeout_s: float | None = Field(default=None, gt=0, le=300)
+    custom_models: list[str] | None = None
+
+    @field_validator("base_url", mode="before")
+    @classmethod
+    def _normalise_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return LLMSettings._normalise_base_url(value)
+
+    @field_validator("custom_models", mode="after")
+    @classmethod
+    def _clean_custom_models(cls, values: list[str] | None) -> list[str] | None:
+        return None if values is None else _clean_str_list(values)
+
+
+class LLMSettingsOut(BaseModel):
+    """Safe-to-display view: api_key is masked, only presence is reported."""
+
+    base_url: str
+    model: str
+    has_api_key: bool
+    timeout_s: float
+    custom_models: list[str]
+
+
+class ModelInfo(BaseModel):
+    id: str
+    source: Literal["server", "custom"]
+    selected: bool = False
+
+
+class LLMTestResult(BaseModel):
+    ok: bool
+    base_url: str
+    model: str
+    message: str
+    latency_ms: int | None = None
+

@@ -1,10 +1,34 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type Contact, type Interaction, type SuggestionSet, type Channel } from '../api'
+import { api, type Contact, type Interaction, type SuggestionSet, type Channel, type OutreachChannel, type OutreachFocus, type OutreachLens } from '../api'
 import ContactForm from '../components/ContactForm'
 import { Meters } from '../components/Meters'
 
 const CHANNELS: Channel[] = ['in_person', 'call', 'email', 'message', 'video', 'event', 'other']
+
+/** The two playbooks (docs/OUTREACH.md) — each lens has its own focuses
+ * and channels; the UI only offers the ones the engine will accept. */
+const PLAYBOOKS: Record<OutreachLens, { focuses: { value: OutreachFocus; label: string }[]; channels: OutreachChannel[]; blurb: string }> = {
+  business: {
+    blurb: 'Business playbook (engineering/tech): value first, one hook, one ask. Public channels (Reddit, GitHub, blogs, LinkedIn) before private asks. Channel and timing are decided by the playbook engine; the local LLM drafts the prose.',
+    focuses: [
+      { value: 'maintain', label: 'Maintain — keep warm' },
+      { value: 'deepen', label: 'Deepen — real exchange' },
+      { value: 'ask', label: 'Ask — small, only if trusted' },
+      { value: 'public', label: 'Public — comment / review first' },
+    ],
+    channels: ['reddit', 'blog', 'github', 'linkedin', 'email', 'event', 'call', 'message'],
+  },
+  personal: {
+    blurb: 'Personal playbook (friends & family): memory is the message, no agenda, no asks. Private channels only — message, call, video, in person, email. Life moments outrank cadence.',
+    focuses: [
+      { value: 'maintain', label: 'Maintain — keep warm' },
+      { value: 'deepen', label: 'Deepen — real conversation' },
+      { value: 'remember', label: 'Remember — anchor on a detail' },
+    ],
+    channels: ['message', 'call', 'video', 'in_person', 'email'],
+  },
+}
 
 function ChipList({ label, items, kind }: { label: string; items: string[]; kind?: 'good' | 'bad' }) {
   return (
@@ -27,6 +51,11 @@ export default function ContactDetailPage() {
   const [suggestions, setSuggestions] = useState<SuggestionSet | null>(null)
   const [suggesting, setSuggesting] = useState(false)
   const [suggestError, setSuggestError] = useState<string | null>(null)
+  const [focus, setFocus] = useState<OutreachFocus>('maintain')
+  const [channelOverride, setChannelOverride] = useState<'' | OutreachChannel>('')
+  const [lens, setLens] = useState<OutreachLens | ''>('')
+  const effectiveLens: OutreachLens = lens || (contact?.kind === 'personal' ? 'personal' : 'business')
+  const playbook = PLAYBOOKS[effectiveLens]
   const [form, setForm] = useState({ occurred_at: new Date().toISOString().slice(0, 16), channel: 'in_person' as Channel, summary: '', notes: '' })
 
   async function load() {
@@ -35,6 +64,9 @@ export default function ContactDetailPage() {
       setError(null)
       const [c, list] = await Promise.all([api.getContact(id), api.listInteractions(id)])
       setContact(c); setInteractions(list)
+      setFocus(PLAYBOOKS[c.kind === 'personal' ? 'personal' : 'business'].focuses[0].value)
+      setChannelOverride('')
+      setLens('')
       try { setSuggestions(await api.latestSuggestions(id)) } catch { setSuggestions(null) }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load contact')
@@ -46,7 +78,7 @@ export default function ContactDetailPage() {
     if (!id) return
     setSuggesting(true); setSuggestError(null)
     try {
-      setSuggestions(await api.generateSuggestions(id))
+      setSuggestions(await api.generateSuggestions(id, { lens: effectiveLens, focus, ...(channelOverride ? { channel: channelOverride } : {}) }))
     } catch (err) {
       setSuggestError(err instanceof Error ? err.message : 'Agent unavailable')
     } finally {
@@ -110,16 +142,45 @@ export default function ContactDetailPage() {
 
       <div className="panel">
         <h2>Agent suggestions</h2>
-        <p className="muted">Asks your local LLM for concrete next steps based on likes, dislikes, traits and recent interactions.</p>
-        <button className="primary" onClick={() => void askAgent()} disabled={suggesting}>
-          {suggesting ? 'Thinking…' : suggestions ? 'Ask again' : 'Suggest next steps'}
-        </button>
+        <p className="muted">{playbook.blurb}</p>
+        <div className="row" style={{ marginTop: 12 }}>
+          {contact?.kind === 'both' && (
+            <div><label>Playbook lens</label>
+              <select value={effectiveLens} onChange={(e) => { setLens(e.target.value as OutreachLens); setFocus(PLAYBOOKS[e.target.value as OutreachLens].focuses[0].value); setChannelOverride('') }}>
+                <option value="business">Business — engineering / tech</option>
+                <option value="personal">Personal — friends &amp; family</option>
+              </select>
+            </div>
+          )}
+          <div><label>Focus</label>
+            <select value={focus} onChange={(e) => setFocus(e.target.value as OutreachFocus)}>
+              {playbook.focuses.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
+          </div>
+          <div><label>Channel (auto if blank)</label>
+            <select value={channelOverride} onChange={(e) => setChannelOverride(e.target.value as '' | OutreachChannel)}>
+              <option value="">Auto (from handles &amp; history)</option>
+              {playbook.channels.map((c) => (
+                <option key={c} value={c}>{c.replace('_', ' ')}</option>
+              ))}
+            </select>
+          </div>
+          <button className="primary" onClick={() => void askAgent()} disabled={suggesting}>
+            {suggesting ? 'Thinking…' : suggestions ? 'Ask again' : 'Suggest next steps'}
+          </button>
+        </div>
         {suggestError && <p className="error">Agent unavailable: {suggestError} — check Settings.</p>}
         {suggestions && (
           <>
-            <p className="muted">Generated {new Date(suggestions.generated_at).toLocaleString()} · model: {suggestions.model}</p>
+            <p className="muted">Generated {new Date(suggestions.generated_at).toLocaleString()} · model: {suggestions.model} · playbook: {suggestions.playbook}{suggestions.source === 'heuristic' ? ' · playbook fallback (LLM down)' : ''}</p>
             {suggestions.suggestions.map((s, i) => (
               <div key={i} className="suggestion">
+                <div className="suggestion-meta">
+                  {s.channel && <span className="tag">{s.channel}</span>}
+                  {s.timing && <span className="tag">{s.timing}</span>}
+                  {s.hook && <span className="tag">{s.hook.replace('_', ' ')}</span>}
+                  {s.needs_review && <span className="tag warn">needs review — draft dropped</span>}
+                </div>
                 <h4>{s.title}</h4><p style={{ margin: '4px 0' }}>{s.detail}</p>
                 {s.rationale && <p className="muted">{s.rationale}</p>}
                 {s.draft && <div className="draft">{s.draft}</div>}

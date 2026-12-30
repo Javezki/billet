@@ -48,11 +48,24 @@ export interface Interaction {
   created_at: string
 }
 
+export type OutreachChannel =
+  | 'reddit' | 'blog' | 'github' | 'linkedin' | 'email' | 'event' | 'call' | 'message' // business
+  | 'video' | 'in_person' // personal
+export type OutreachFocus =
+  | 'maintain' | 'deepen' | 'ask' | 'public' // business
+  | 'remember' // personal
+export type OutreachLens = 'business' | 'personal'
+
 export interface SuggestionItem {
   title: string
   detail: string
   draft: string | null
   rationale: string
+  channel: OutreachChannel | null
+  timing: string | null
+  hook: string | null
+  source: 'llm' | 'heuristic'
+  needs_review: boolean
 }
 
 export interface SuggestionSet {
@@ -60,6 +73,8 @@ export interface SuggestionSet {
   generated_at: string
   model: string
   suggestions: SuggestionItem[]
+  source: 'llm' | 'heuristic'
+  playbook: OutreachLens
   status: string
 }
 
@@ -125,8 +140,8 @@ export const api = {
     req<Interaction[]>(`/contacts/${id}/interactions?limit=${limit}`),
   addInteraction: (id: string, payload: Omit<Interaction, 'id' | 'contact_id' | 'created_at'>) =>
     req<Interaction>(`/contacts/${id}/interactions`, { method: 'POST', body: JSON.stringify(payload) }),
-  generateSuggestions: (id: string) =>
-    req<SuggestionSet>(`/contacts/${id}/suggestions`, { method: 'POST' }),
+  generateSuggestions: (id: string, params: { lens?: OutreachLens; focus?: OutreachFocus; channel?: OutreachChannel } = {}) =>
+    req<SuggestionSet>(`/contacts/${id}/suggestions?${new URLSearchParams(params as Record<string, string>)}`, { method: 'POST' }),
   latestSuggestions: (id: string) => req<SuggestionSet>(`/contacts/${id}/suggestions`),
   getLLMSettings: () => req<LLMSettings>('/settings/llm'),
   updateLLMSettings: (patch: LLMSettingsPatch) =>

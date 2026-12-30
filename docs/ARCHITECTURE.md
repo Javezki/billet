@@ -20,6 +20,31 @@ The agent is deliberately a **thin, prompt-driven service** — no framework
 (LangChain etc.) until there's a real reason. One job: turn a contact profile
 into good next-step suggestions.
 
+**Two outreach playbooks (prompt v3).** Business and personal contact-
+keeping are different activities, so there are two engines and two LLM
+system prompts — no shared "tone" knob:
+- **Business** (`docs/OUTREACH_BUSINESS.md`, `backend/app/outreach/business.py`):
+  engineering/tech outreach. Value first, one hook, one ask. Channels:
+  reddit/blog/github/linkedin/email/event/call/message. Cadence gaps:
+  Acquaintance 60d / Friend 25d / Trusted 17d / Inner circle 10d.
+  `classify_channel()` prefers public handles; `validate_suggestion()`
+  drops cold-pitch/hype drafts and business asks to personal contacts.
+- **Personal** (`docs/OUTREACH_PERSONAL.md`, `backend/app/outreach/personal.py`):
+  friends/family. Memory is the message, no agenda, no asks, private
+  channels only (message/call/video/in_person/email — work handles are
+  ignored). Cadence is *reversed*: Acquaintance 30d / Friend 21d /
+  Trusted 14d / Inner circle 7d, and `next_checkin_at` (life moments)
+  always outranks the tier gap. Hooks: `memory` / `life_moment`.
+`backend/app/outreach/__init__.py` only dispatches: `resolve_lens(kind,
+lens)` picks the engine (explicit `lens` wins; `personal` kinds default
+to personal, `business`/`both` default to business). Both engines have
+a `heuristic_suggestions()` fallback, so `POST /contacts/{id}/suggestions`
+returns `source: "heuristic"`, `model: "playbook-fallback"` instead of
+a 503 when the LLM is down. Endpoint params:
+`?lens=business|personal&focus=&channel=` — focus/channel are validated
+against the *resolved* playbook's own sets (e.g. `ask`/`public` are 422s
+for the personal playbook). The response stamps `playbook` on the set.
+
 ### Configuration (`.env`, see `backend/.env.example`)
 
 | Var | Default | Meaning |
@@ -32,18 +57,21 @@ into good next-step suggestions.
 
 ### Request flow
 
-1. `POST /contacts/{id}/suggestions` loads the contact + last 5 interactions.
-2. `build_prompt()` assembles a system prompt (role, rules: respect dislikes,
-   personal vs business tone, never invent facts) + a user prompt with the
-   profile rendered as plain text (see example below).
-3. `LLMClient.complete()` POSTs to `{base}/chat/completions` with
-   `response_format: {"type": "json_object"}` (fall back to plain JSON parsing
-   if the server rejects it).
+1. `POST /contacts/{id}/suggestions` loads the contact + last 5 interactions,
+   resolves the lens, and validates `focus`/`channel` against that playbook.
+   `outreach.classify_channel()` picks the medium (unless `?channel=` overrides).
+2. `build_user_prompt()` assembles the lens's system prompt
+   (`SYSTEM_PROMPTS[lens]`, v3) + a user prompt with the profile, handles, channel, focus and lens
+   rendered as plain text (see example below).
+3. `LLMClient.complete()` POSTs to `{base}/chat/completions`.
 4. `parse_suggestions()` validates against the schema; on failure, one retry
-   with a "reply with valid JSON only" nudge; on second failure, return
-   `503 agent_unavailable` with the raw error logged.
+   with a "reply with valid JSON only" nudge; then `_finalise()` runs the
+   lens's `validate_suggestion()` + `annotate()` (channel / timing / hook / source).
+   On second failure, the endpoint falls back to the lens's `heuristic_suggestions()`
+   (`source: "heuristic"`) instead of 503 — only an unknown contact 404s.
 5. Result is cached in `suggestions` and returned. UI renders title / detail /
-   draft message / rationale; Accept / Dismiss / Mark done updates `status`.
+   draft message / rationale plus channel, timing, hook and needs-review tags;
+   Accept / Dismiss / Mark done updates `status`.
 
 ### Example prompt (user message, condensed)
 
@@ -85,15 +113,16 @@ backend/
 ├── pyproject.toml            # FastAPI, httpx, pydantic; dev: pytest, httpx
 ├── .env.example
 ├── app/
-│   ├── main.py               # FastAPI app, routes
+│   ├── main.py               # FastAPI app, routes (suggestions endpoint + fallback)
 │   ├── models.py             # Pydantic schemas (contact, interaction, suggestion)
 │   ├── store.py              # SQLite layer (stdlib sqlite3, no ORM yet)
-│   ├── llm.py                # LLMClient + build_prompt + parse_suggestions
-│   └── agent.py              # suggestion service tying store + llm together
+│   ├── llm.py                # LLMClient + SYSTEM_PROMPTS (business/personal, v3)
+│   └── outreach/             # dispatch (__init__) + business.py + personal.py engines
 └── tests/
     ├── test_contacts.py      # CRUD, kind filter, validation
     ├── test_llm.py           # prompt construction + JSON parsing (mocked HTTP)
-    └── test_suggestions.py   # endpoint with mocked LLMClient
+    ├── test_outreach.py      # business + personal engines, lens resolution, fallback
+    └── test_settings.py      # LLM settings persistence / discovery
 ```
 
 Keep `store.py` on stdlib `sqlite3` until queries get complex — fewer moving

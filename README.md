@@ -17,7 +17,7 @@ full product plan, [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) for the schema, an
 | **Likes / Dislikes / Traits** | Free-text lists per contact, plus optional structured tags. The raw material the agent reasons over. |
 | **Closeness** | How close you feel (0–10 or tiers: `acquaintance → trusted → inner circle`). |
 | **Priority / importance** | How much this connection matters to your network goals (0–10 / `low → high`). Distinct from closeness — someone can be distant but high-priority. |
-| **Relationship agent** | Talks to your **local LLM** (OpenAI-compatible endpoint, e.g. Ollama / LM Studio / vLLM) and returns 2–4 concrete, personalised suggestions: what to say, when, and why it fits *that* person. |
+| **Relationship agent** | Talks to your **local LLM** (OpenAI-compatible endpoint, e.g. Ollama / LM Studio / vLLM) and returns 2–4 concrete, personalised suggestions: what to say, when, and why it fits *that* person. Two playbooks ([`docs/OUTREACH.md`](docs/OUTREACH.md)): **business** (engineering/tech: value first, public channels, asks) and **personal** (friends/family: memory-led, no agenda, private channels) — each with its own engine, prompt, cadence and red flags, selectable per contact. Channel, cadence and red-flag checks are enforced in code; if the model is down, a deterministic heuristic fallback keeps suggestions coming. |
 | **Extensible by design** | Interactions log, reminders, groups, import/export, and a plugin-style agent-tool layer are planned as later phases. |
 
 ## Quick start (scaffold only — backend stub)

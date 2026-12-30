@@ -130,6 +130,16 @@ class SuggestionItem(BaseModel):
     detail: str = Field(min_length=1)
     draft: str | None = None
     rationale: str = ""
+    # Outreach playbook metadata (docs/OUTREACH.md), filled in by the
+    # lens's engine (outreach/business.py or outreach/personal.py) —
+    # the LLM drafts prose, code decides the rest.
+    channel: str | None = None  # business: reddit | blog | github | linkedin | email | event | call | message
+    # personal: message | call | video | in_person | email
+    timing: str | None = None  # e.g. "Due 2026-12-31 (overdue)"
+    hook: str | None = None  # business: public_contribution | earned_ask | ...
+    # personal: first_contact | memory | life_moment | deepen | maintain
+    source: Literal["llm", "heuristic"] = "llm"
+    needs_review: bool = False  # validator dropped/flagged something in the draft
 
 
 class SuggestionSet(BaseModel):
@@ -137,6 +147,10 @@ class SuggestionSet(BaseModel):
     generated_at: datetime
     model: str
     suggestions: list[SuggestionItem]
+    source: Literal["llm", "heuristic"] = "llm"
+    # Which playbook produced this set (docs/OUTREACH.md). Defaults to
+    # "business" so sets cached before lenses existed still validate.
+    playbook: Literal["business", "personal"] = "business"
     status: Literal["fresh", "accepted", "dismissed", "done"] = "fresh"
 
 

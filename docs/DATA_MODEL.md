@@ -58,7 +58,7 @@ interactions as context.
 | `contact_id` | FK → contacts | |
 | `generated_at` | timestamp | |
 | `model` | text | Which local model produced it |
-| `suggestions` | JSON list | `[{"title": str, "detail": str, "draft": str?, "rationale": str}]` |
+| `suggestions` | JSON list | `[{"title", "detail", "draft"?, "rationale", "channel", "timing", "hook", "source", "needs_review"}]` — channel/timing/hook/source are stamped by the lens engine (`app/outreach/business.py` or `app/outreach/personal.py`), not the LLM; the set also carries `playbook: "business" | "personal"` |
 | `status` | enum | `fresh \| accepted \| dismissed \| done` |
 
 Lets the UI show the last suggestion without re-calling the LLM, and (Phase 3)
@@ -78,7 +78,7 @@ GET    /contacts/{id}                 detail (incl. recent interactions + latest
 PATCH  /contacts/{id}                 update
 DELETE /contacts/{id}
 POST   /contacts/{id}/interactions    log interaction
-POST   /contacts/{id}/suggestions     ask local LLM (returns cached if <1h old? — TBD)
+POST   /contacts/{id}/suggestions?lens=business|personal&focus=maintain|deepen|ask|public|remember&channel=…  ask local LLM; focus/channel validated against the resolved playbook; heuristic playbook fallback (`source: "heuristic"`) when the LLM is down
 GET    /contacts/{id}/suggestions     latest cached
 GET    /health                        {"status": "ok", "llm_configured": bool}
 GET    /export                        JSON dump of all contacts + interactions

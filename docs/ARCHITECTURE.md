@@ -50,7 +50,7 @@ for the personal playbook). The response stamps `playbook` on the set.
 | Var | Default | Meaning |
 |---|---|---|
 | `BILLET_LLM_BASE_URL` | `http://localhost:8088/v1` | First-run seed only; the Settings UI (persisted) is the source of truth |
-| `BILLET_LLM_MODEL` | `llama3.1:8b` | Model tag / name as served by your endpoint |
+| `BILLET_LLM_MODEL` | *(empty)* | Model tag / name as served by your endpoint — pick one in Settings |
 | `BILLET_LLM_API_KEY` | *(empty)* | Only if your server requires one (LM Studio / vLLM often don't) |
 | `BILLET_LLM_TIMEOUT_S` | `30` | Fail fast so the UI never hangs on a sleeping model |
 | `BILLET_DB_PATH` | `$XDG_DATA_HOME/billet/billet.db` (else `~/.local/share/billet/billet.db`) | SQLite file; always resolved to an absolute path so it doesn't depend on the launch directory |
@@ -99,14 +99,16 @@ be short and copy-paste ready; never invent facts about them.
 - **No auto-send.** Drafts only; the human copies/sends.
 - **Respect dislikes** — prompt rule + a unit test that the dislikes appear in
   the prompt and the "avoid" instruction is present.
-- **Degrade gracefully.** LLM down → CRUD still works; suggestion endpoint
-  returns a clear `503` and the UI shows the last cached suggestion.
+- **Degrade gracefully.** LLM down → CRUD still works; the suggestion
+  endpoint falls back to the lens's `heuristic_suggestions()`
+  (`source: "heuristic"`) instead of failing, and the UI can still show
+  the last cached suggestion.
 - **Token hygiene.** Prompt includes only the one contact + its interactions —
   never the whole address book.
 - **Determinism-ish.** `temperature: 0.7` for variety, but the JSON schema and
   prompt are versioned (`PROMPT_VERSION`) so behaviour changes are deliberate.
 
-## Backend layout (Phase 1)
+## Backend layout
 
 ```
 backend/
@@ -128,16 +130,16 @@ backend/
 Keep `store.py` on stdlib `sqlite3` until queries get complex — fewer moving
 parts for a single-user tool. Promote to SQLAlchemy only with a concrete need.
 
-## Frontend — React + Vite (decided)
+## Frontend — React + Vite
 
 SPA in `frontend/` (React 19 + TypeScript, react-router). In dev, Vite proxies
 `/api/*` to the FastAPI backend (`VITE_API_PROXY`, default `:8000`), so no CORS
 or baked-in API URL. The Settings page is the single place the LLM base URL,
-model, API key, and timeout are configured: `GET/PUT /settings/llm` (persisted
-in SQLite), `GET /settings/llm/models` (server-discovered merged with user-added
-custom models), `POST /settings/llm/test` (reachability check). The backend
-rebuilds its `LLMClient` from persisted settings on every request, so changes
-apply immediately.
+model, API key, and timeout are configured: `GET` / `PATCH` `/settings/llm`
+(persisted in SQLite), `GET /settings/llm/models` (server-discovered merged
+with user-added custom models), `POST /settings/llm/test` (reachability
+check). The backend rebuilds its `LLMClient` from persisted settings on every
+request, so changes apply immediately.
 
 ## Storage durability & backups
 

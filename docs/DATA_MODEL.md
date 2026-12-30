@@ -1,7 +1,10 @@
 # Billet — Data Model
 
-Storage: **SQLite** via SQLAlchemy (or plain `sqlite3` if we keep it dependency-light).
-All timestamps UTC ISO-8601. IDs: UUID v4 strings.
+Storage: **SQLite** via stdlib `sqlite3` — no ORM. Each row stores a JSON blob
+of the Pydantic schema plus a few indexed columns (`last_contact_at`,
+`occurred_at` lives inside the blob). All timestamps UTC ISO-8601. IDs:
+UUID v4 hex strings. The schemas in [`../backend/app/models.py`](../backend/app/models.py)
+are the single source of truth; this file describes them.
 
 ## Entities
 
@@ -23,11 +26,11 @@ All timestamps UTC ISO-8601. IDs: UUID v4 strings.
 | `dislikes` | JSON list[str] | e.g. `["small talk about crypto", "group chats"]` |
 | `traits` | JSON list[str] | Short descriptors: `["funny", "detail-oriented", "mentor"]` |
 | `notes` | text, nullable | Free-form memory dump |
-| `closeness` | int 0–10, default 3 | **How close** you feel. Derived tier shown in UI: 0–2 Acquaintance, 3–5 Friend, 6–8 Trusted, 9–10 Inner circle. |
+| `closeness` | int 0–10, default 3 | **How close** you feel. Derived tier computed by the API (`closeness_tier`): 9+ Inner circle, 6+ Trusted, 3+ Friend, otherwise Acquaintance. |
 | `priority` | int 0–10, default 3 | **Importance to your network** — separate axis from closeness. Drives "who needs attention" sorting. |
 | `last_contact_at` | timestamp, nullable | Denormalised from latest interaction (kept in sync by the API) |
 | `next_checkin_at` | timestamp, nullable | Reminder target (Phase 2) |
-| `tags` | JSON list[str] | Phase 2 groups; stored now, UI later |
+| `tags` | JSON list[str] | Editable in the contact form now; grouped views are Phase 2 |
 | `created_at`, `updated_at` | timestamp | |
 
 **Validation rules (API layer):**
@@ -69,12 +72,14 @@ lets the agent learn which suggestions you actually used.
 Tags cover this in v1; promote to a real table only when groups need membership
 metadata (owner, colour, description).
 
-## API sketch (Phase 1)
+## API (as built)
+
+Interactive docs: `http://localhost:8000/docs` when the backend is running.
 
 ```
 POST   /contacts                      create
 GET    /contacts?kind=personal|business|both|all&search=&sort=priority|closeness|last_contact
-GET    /contacts/{id}                 detail (incl. recent interactions + latest suggestion)
+GET    /contacts/{id}                 detail
 PATCH  /contacts/{id}                 update
 DELETE /contacts/{id}
 POST   /contacts/{id}/interactions    log interaction
@@ -82,6 +87,10 @@ POST   /contacts/{id}/suggestions?lens=business|personal&focus=maintain|deepen|a
 GET    /contacts/{id}/suggestions     latest cached
 GET    /health                        {"status": "ok", "llm_configured": bool}
 GET    /export                        JSON dump of all contacts + interactions
+GET    /settings/llm                  current LLM settings (API key masked)
+PATCH  /settings/llm                  update LLM settings (persisted)
+GET    /settings/llm/models           server-discovered + custom models
+POST   /settings/llm/test             reachability check
 ```
 
 ## Example contact (JSON)

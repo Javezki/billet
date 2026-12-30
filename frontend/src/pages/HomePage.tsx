@@ -2,9 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Contact } from '../api'
 import ContactForm from '../components/ContactForm'
+import ImportWizard from '../components/ImportWizard'
 import { Meters } from '../components/Meters'
+import { contactsToCsv, contactsToVCard } from '../lib/contactIo'
 
 type KindFilter = 'all' | 'personal' | 'business' | 'both'
+
+function download(content: string, filename: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const a = document.createElement('a')
+  a.href = url; a.download = filename; a.click()
+  URL.revokeObjectURL(url)
+}
 
 export default function HomePage() {
   const [contacts, setContacts] = useState<Contact[]>([])
@@ -12,6 +21,7 @@ export default function HomePage() {
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('priority')
   const [showForm, setShowForm] = useState(false)
+  const [showImport, setShowImport] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -78,6 +88,14 @@ export default function HomePage() {
         </div>
         <div className="actions">
           <button className="ghost" onClick={() => void load()}>Refresh</button>
+          <button className="ghost" onClick={() => { setShowForm(false); setShowImport((v) => !v) }}
+                  aria-expanded={showImport}>Import</button>
+          <button className="ghost" disabled={contacts.length === 0}
+                  title={contacts.length === 0 ? 'No contacts to export yet' : 'Download all currently shown contacts as a vCard file for iPhone / Android'}
+                  onClick={() => download(contactsToVCard(contacts), 'billet-contacts.vcf', 'text/vcard;charset=utf-8')}>Export .vcf</button>
+          <button className="ghost" disabled={contacts.length === 0}
+                  title={contacts.length === 0 ? 'No contacts to export yet' : 'Download all currently shown contacts as CSV'}
+                  onClick={() => download(contactsToCsv(contacts), 'billet-contacts.csv', 'text/csv;charset=utf-8')}>Export CSV</button>
           <button
             type="button"
             className={`primary new-contact${showForm ? ' open' : ''}`}
@@ -89,6 +107,13 @@ export default function HomePage() {
           </button>
         </div>
       </div>
+
+      {showImport && (
+        <ImportWizard
+          onClose={() => setShowImport(false)}
+          onImported={() => { setShowImport(false); void load() }}
+        />
+      )}
 
       {showForm && (
         <div className="panel form-panel">

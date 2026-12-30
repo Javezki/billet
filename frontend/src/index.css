@@ -322,6 +322,48 @@ textarea { min-height: 76px; resize: vertical; }
 .status.err { background: var(--bad-bg); border: 1px solid rgba(224, 112, 95, 0.4); color: var(--bad); }
 .status.info { background: var(--info-bg); border: 1px solid rgba(127, 168, 201, 0.35); color: var(--info); }
 
+/* --- Import wizard -------------------------------------------------------- */
+/* Same dark-ledger tokens as the rest of the app; each person gets a
+   full-width card so the choice is about *that* person, not a table row. */
+.import-panel { border-color: var(--border-strong); }
+.import-lede { color: var(--text-muted); max-width: 62ch; }
+.import-lede em { color: var(--accent-strong); font-style: italic; }
+.import-lede b { color: var(--text); }
+.import-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.import-head h2 { margin-bottom: 6px; }
+.import-progress { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.import-person { background: var(--surface-inset); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-top: 16px; }
+.import-person-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.import-person-head h3 { font-family: var(--serif); font-size: 26px; letter-spacing: -0.3px; margin: 0; line-height: 1.15; }
+.import-person-meta { color: var(--text-muted); font-size: 13px; margin: 4px 0 0; }
+.import-avatar {
+  flex: none; width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(217, 164, 65, 0.14); border: 1px solid rgba(217, 164, 65, 0.5);
+  color: var(--accent-strong); font-family: var(--serif); font-size: 20px; font-weight: 700;
+}
+.import-fields { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.import-field {
+  display: flex; align-items: center; gap: 12px; padding: 10px 13px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  cursor: pointer; transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.import-field:hover { border-color: var(--border-strong); }
+.import-field.kept { border-color: rgba(217, 164, 65, 0.55); background: rgba(217, 164, 65, 0.05); }
+.import-field input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.import-field-body { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.import-field-label { font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-muted); flex: none; min-width: 110px; }
+.import-field-value { font-size: 14px; overflow-wrap: anywhere; }
+.import-empty { color: var(--text-faint); font-style: italic; }
+.import-extras { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 12px; }
+.import-extras summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.import-extras ul { margin: 10px 0 6px; padding-left: 20px; color: var(--text-muted); font-size: 14px; }
+.import-extras b { color: var(--text); }
+.import-decisions { margin-top: 18px; }
+.import-decisions .primary { flex: 1 1 auto; }
+.import-finish { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 16px; }
+.linklike { background: none; border: none; padding: 0; cursor: pointer; color: var(--accent); font-weight: 600; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+
 /* --- Misc ----------------------------------------------------------------- */
 .empty { color: var(--text-faint); font-size: 14px; }
 

@@ -78,8 +78,14 @@ export default function HomePage() {
         </div>
         <div className="actions">
           <button className="ghost" onClick={() => void load()}>Refresh</button>
-          <button className="primary" onClick={() => setShowForm(!showForm)}>
-            {showForm ? 'Close form' : '+ New contact'}
+          <button
+            type="button"
+            className={`primary new-contact${showForm ? ' open' : ''}`}
+            aria-expanded={showForm}
+            onClick={() => setShowForm(!showForm)}
+          >
+            <span className="plus" aria-hidden="true">+</span>
+            {showForm ? 'Close form' : 'New contact'}
           </button>
         </div>
       </div>

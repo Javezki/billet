@@ -5,12 +5,16 @@ One connection per call keeps the code simple for a single-user local tool.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from .models import (
     DEFAULT_LLM_BASE_URL,
@@ -63,38 +67,99 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def default_db_path() -> str:
+    """Absolute default under the user data dir (XDG), so the DB never depends
+    on the working directory the server was launched from. `BILLET_DB_PATH`
+    always wins; an empty value counts as unset."""
+    env = os.environ.get("BILLET_DB_PATH", "").strip()
+    if env:
+        return env
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return str(Path(base) / "billet" / "billet.db")
+
+
+# Applied in order; index + 1 becomes the new `user_version`. A version-0
+# database (created before versioning) is brought to the base schema by
+# migration 1, which is idempotent (CREATE TABLE IF NOT EXISTS).
+_MIGRATIONS: list[str] = [_SCHEMA]
+
+
 def _connect(path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=5.0)
+    # WAL: readers don't block writers. FULL: committed data survives power
+    # loss. busy_timeout: wait out a competing connection instead of erroring.
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = FULL")
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
+@contextmanager
+def _connection(path: str):
+    """Like `with _connect(...)`, but actually closes the connection.
+
+    `sqlite3.Connection.__exit__` only commits — it does not close. Leaking
+    connections leaves -wal/-shm files behind (and breaks backups, whose
+    destination must be checkpointed and closed before the file is renamed).
+    """
+    conn = _connect(path)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
 def init_db(path: str | None = None) -> None:
-    path = path or os.environ.get("BILLET_DB_PATH", "./billet.db")
+    path = path or default_db_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with _connect(path) as conn:
-        conn.executescript(_SCHEMA)
+        result = conn.execute("PRAGMA quick_check").fetchone()
+        if not result or result[0] != "ok":
+            raise sqlite3.DatabaseError(f"integrity check failed for {path}: {result}")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(_MIGRATIONS):
+            raise sqlite3.DatabaseError(
+                f"database schema version {version} is newer than this code supports "
+                f"({len(_MIGRATIONS)}); refusing to open it"
+            )
+        for i, script in enumerate(_MIGRATIONS[version:], start=version + 1):
+            conn.executescript(script)
+            conn.execute(f"PRAGMA user_version = {i}")
+            conn.commit()
 
 
-def _contact_out(row: sqlite3.Row) -> ContactOut:
-    data = json.loads(row["data"])
-    data["id"] = row["id"]
-    data["last_contact_at"] = row["last_contact_at"]
-    data["created_at"] = row["created_at"]
-    data["updated_at"] = row["updated_at"]
-    return ContactOut(**data)  # display_name / closeness_tier computed by the model
+def _contact_out(row: sqlite3.Row) -> ContactOut | None:
+    """Parse a contact row; return None (and log) instead of raising, so one
+    corrupt blob can't take down the whole list."""
+    try:
+        data = json.loads(row["data"])
+        data["id"] = row["id"]
+        data["last_contact_at"] = row["last_contact_at"]
+        data["created_at"] = row["created_at"]
+        data["updated_at"] = row["updated_at"]
+        return ContactOut(**data)  # display_name / closeness_tier computed by the model
+    except Exception:
+        logger.exception("corrupt contact row %s — skipping", row["id"])
+        return None
 
 
-def _interaction_out(row: sqlite3.Row) -> InteractionOut:
-    data = json.loads(row["data"])
-    data.update(id=row["id"], contact_id=row["contact_id"], created_at=row["created_at"])
-    return InteractionOut(**data)
+def _interaction_out(row: sqlite3.Row) -> InteractionOut | None:
+    try:
+        data = json.loads(row["data"])
+        data.update(id=row["id"], contact_id=row["contact_id"], created_at=row["created_at"])
+        return InteractionOut(**data)
+    except Exception:
+        logger.exception("corrupt interaction row %s — skipping", row["id"])
+        return None
 
 
 class Store:
     def __init__(self, path: str | None = None):
-        self.path = path or os.environ.get("BILLET_DB_PATH", "./billet.db")
+        self.path = path or default_db_path()
         init_db(self.path)
+        logger.info("billet database: %s", self.path)
 
     # --- contacts -------------------------------------------------------
     def create_contact(self, payload: ContactCreate) -> ContactOut:
@@ -122,7 +187,7 @@ class Store:
         with _connect(self.path) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute("SELECT * FROM contacts").fetchall()
-        contacts = [_contact_out(r) for r in rows]
+        contacts = [c for c in (_contact_out(r) for r in rows) if c is not None]
         if kind in ("personal", "business"):
             contacts = [c for c in contacts if c.kind in (kind, "both")]
         if search:
@@ -191,7 +256,8 @@ class Store:
         with _connect(self.path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute("SELECT * FROM interactions WHERE id = ?", (iid,)).fetchone()
-        return _interaction_out(row)
+        # Just written by us; a parse failure here is a real bug, not bad data.
+        return _interaction_out(row)  # type: ignore[return-value]
 
     def list_interactions(self, contact_id: str, limit: int = 10) -> list[InteractionOut]:
         with _connect(self.path) as conn:
@@ -200,7 +266,10 @@ class Store:
                 "SELECT * FROM interactions WHERE contact_id = ?", (contact_id,)
             ).fetchall()
         # occurred_at lives in the JSON blob — sort in Python, most recent first.
-        out = sorted((_interaction_out(r) for r in rows), key=lambda i: i.occurred_at, reverse=True)
+        out = sorted(
+            (i for i in (_interaction_out(r) for r in rows) if i is not None),
+            key=lambda i: i.occurred_at, reverse=True,
+        )
         return out[:limit]
 
     # --- suggestions ----------------------------------------------------
@@ -252,6 +321,49 @@ class Store:
                 (merged.model_dump_json(),),
             )
         return merged
+
+    # --- backups ----------------------------------------------------------
+    # Online backup API, not `cp`: with WAL enabled a plain copy can miss
+    # un-checkpointed data. Writes go to a .tmp file and are atomically
+    # renamed, so a killed backup never leaves a half-written snapshot.
+    def backup(self, dest: str | Path) -> str:
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".tmp")
+        # Destination opens plain (not via _connect): the backup API needs a
+        # bare file, and WAL is enabled on it afterwards. Both connections are
+        # explicitly closed before the rename — `with sqlite3.connect(...)`
+        # only commits, it does not close — so no un-checkpointed -wal/-shm
+        # is orphaned next to the snapshot.
+        try:
+            with _connection(self.path) as src:
+                dst = sqlite3.connect(tmp)
+                try:
+                    src.backup(dst)
+                    dst.execute("PRAGMA journal_mode = WAL")
+                    dst.execute("PRAGMA synchronous = FULL")
+                    dst.commit()
+                finally:
+                    dst.close()
+            os.replace(tmp, dest)
+        except Exception:
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(tmp) + suffix).unlink(missing_ok=True)
+            raise
+        return str(dest)
+
+    def create_backup(self, keep: int = 10) -> str:
+        """Timestamped snapshot in `<db dir>/backups/`, keeping the newest
+        `keep` snapshots. Old ones are pruned only after the new backup is
+        safely in place. `keep <= 0` disables pruning."""
+        backup_dir = Path(self.path).parent / "backups"
+        dest = backup_dir / f"billet-{_now().strftime('%Y%m%dT%H%M%S%f')}.db"
+        self.backup(dest)
+        if keep > 0:
+            snapshots = sorted(backup_dir.glob("billet-*.db"))
+            for old in snapshots[:-keep]:
+                old.unlink()
+        return str(dest)
 
     @staticmethod
     def llm_settings_out(settings: LLMSettings) -> LLMSettingsOut:

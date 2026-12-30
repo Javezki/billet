@@ -28,7 +28,7 @@ into good next-step suggestions.
 | `BILLET_LLM_MODEL` | `llama3.1:8b` | Model tag / name as served by your endpoint |
 | `BILLET_LLM_API_KEY` | *(empty)* | Only if your server requires one (LM Studio / vLLM often don't) |
 | `BILLET_LLM_TIMEOUT_S` | `30` | Fail fast so the UI never hangs on a sleeping model |
-| `BILLET_DB_PATH` | `./billet.db` | SQLite file |
+| `BILLET_DB_PATH` | `$XDG_DATA_HOME/billet/billet.db` (else `~/.local/share/billet/billet.db`) | SQLite file; always resolved to an absolute path so it doesn't depend on the launch directory |
 
 ### Request flow
 
@@ -109,6 +109,37 @@ in SQLite), `GET /settings/llm/models` (server-discovered merged with user-added
 custom models), `POST /settings/llm/test` (reachability check). The backend
 rebuilds its `LLMClient` from persisted settings on every request, so changes
 apply immediately.
+
+## Storage durability & backups
+
+The database is a single SQLite file (`store.py`), opened with WAL journaling,
+`synchronous=FULL`, and a 5s busy timeout. Schema changes go through
+`_MIGRATIONS` tracked with `PRAGMA user_version` (pre-versioning databases are
+adopted as version 0); startup runs `PRAGMA quick_check` and refuses a corrupt
+or too-new database. A corrupt JSON blob in one row is skipped and logged
+rather than taking down the whole list.
+
+Backups use the SQLite online backup API (`Store.backup` / `create_backup`) —
+safe while the server is running, unlike copying the file, which can miss
+un-checkpointed WAL data. Snapshots are written to a temp file and atomically
+renamed, and pruned only after the new snapshot is in place.
+
+```bash
+# from backend/
+python -m scripts.backup [--db PATH] [--keep 10]   # -> <db dir>/backups/billet-<ts>.db
+python -m scripts.restore <snapshot.db> [--force]   # safety-snapshots first; stop the server first
+```
+
+Schedule the backup (cron example; a systemd timer works the same):
+
+```cron
+0 3 * * * cd /path/to/billet/backend && python -m scripts.backup >> ~/.local/share/billet/backup.log 2>&1
+```
+
+Local snapshots survive app crashes and accidental deletes, but not disk
+failure — copy the `backups/` directory off-machine (e.g. `restic`) if that
+matters. Restore is exercised by `tests/test_backup.py`; test it yourself
+after any restore-path change.
 
 ## Deployment
 

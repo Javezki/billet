@@ -41,6 +41,10 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 LLM endpoint and model are configured in the app's **Settings** page (persisted
 server-side, default `http://localhost:8088/v1`), not hardcoded.
 
+## License
+
+MIT — see [LICENSE](LICENSE).
+
 ## Design principles
 
 1. **Local-first, private by default.** Contacts are personal data. Store locally,

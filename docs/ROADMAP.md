@@ -2,9 +2,9 @@
 
 | Phase | Focus | Deliverable | Status |
 |---|---|---|---|
-| **0** | Plan & scaffold | Docs + backend stub + repo | ✅ This commit |
-| **1** | Core | Contacts CRUD, interactions, local-LLM suggestions, minimal UI | 🔲 Next |
-| **2** | Depth | Reminders, groups/tags, dashboard "who needs love", CSV import | 🔲 |
+| **0** | Plan & scaffold | Docs + backend stub + repo | ✅ Done |
+| **1** | Core | Contacts CRUD, interactions, local-LLM suggestions, web UI | ✅ Done |
+| **2** | Depth | Reminders, groups/tags, dashboard "who needs love", CSV import | 🔲 Next |
 | **3** | Intelligence | Outcome feedback loop, staleness decay, graph view | 🔲 |
 | **4** | Integrations | Gmail/Calendar read-only, PWA, optional cloud sync | 🔲 |
 
@@ -17,11 +17,10 @@
 - Import from vCard / Google Contacts takeout.
 - Closeness "temperature" chart over time from interactions.
 
-## Open questions for the owner
+## Decided
 
-1. Which local LLM server do you run, and on what port/model? (drives `.env` defaults)
-2. Frontend: htmx (fast) or React (roomier)? — see ARCHITECTURE.md
-3. Should `both` contacts get separate personal/business closeness scores, or one
-   score with a kind tag? (Currently: one score + kind.)
-4. Public or private repo? (Created **public** — flip in GitHub Settings if you'd
-   rather keep it private; the code is generic, no personal data is committed.)
+- **Local LLM:** any OpenAI-compatible endpoint; default `http://localhost:8088/v1`,
+  endpoint and model set in the Settings UI (see [DEVELOPMENT.md](DEVELOPMENT.md)).
+- **Frontend:** React + Vite (TypeScript).
+- **`both` contacts:** one closeness score + a kind tag, not separate scores.
+- **Repo visibility:** public; no personal data is committed.

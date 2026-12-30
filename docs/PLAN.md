@@ -1,6 +1,6 @@
 # Billet — Project Plan
 
-*Created: 2026-12-30 · Status: planning · Owner: Javezki*
+*Created: 2026-12-30 · Status: Phase 1 built · Owner: Javezki*
 
 ## 1. Vision
 
@@ -49,10 +49,10 @@ multi-user is *possible*, not *built*).
 
 ## 5. MVP scope (Phase 0–1)
 
-**Phase 0 — Scaffold (this commit):** repo, docs, Python backend stub, data model
-locked, LLM client interface.
+**Phase 0 — Scaffold:** repo, docs, Python backend stub, data model locked,
+LLM client interface.
 
-**Phase 1 — Core CRUD + agent (first usable release):**
+**Phase 1 — Core CRUD + agent (built):**
 - `contacts` CRUD API + list/filter/sort (kind, closeness, priority, search).
 - `interactions` log (append-only, per contact).
 - Local-LLM client (OpenAI-compatible `/v1/chat/completions`) + prompt builder
@@ -73,15 +73,15 @@ locked, LLM client interface.
 - Multi-user + self-hosted cloud sync (opt-in, E2E considerations).
 - Mobile PWA, notifications.
 
-## 6. Decisions needed before Phase 1 build
+## 6. Decisions made
 
 | # | Question | Recommendation | Status |
 |---|---|---|---|
 | D1 | Local LLM server? (Ollama, LM Studio, vLLM…) | Any **OpenAI-compatible** endpoint; default `http://localhost:8088/v1` (user's deploy). Endpoint + model are user-configurable in the Settings UI, persisted server-side — never hardcoded | Decided |
 | D2 | Frontend stack? | **React + Vite** (TypeScript) SPA against the API, `/api` proxied in dev | Decided |
-| D3 | Backend language? | **Python + FastAPI + SQLite** (agent/LLM ecosystem, quick to iterate) | Proposed |
-| D4 | Closeness scale? | 0–10 integer + derived tier label (Acquaintance / Friend / Trusted / Inner circle) | Proposed |
-| D5 | Privacy posture? | Local-only by default; export anytime | Proposed |
+| D3 | Backend language? | **Python + FastAPI + SQLite** (agent/LLM ecosystem, quick to iterate) | Decided |
+| D4 | Closeness scale? | 0–10 integer + derived tier label (Acquaintance / Friend / Trusted / Inner circle) | Decided |
+| D5 | Privacy posture? | Local-only by default; export anytime | Decided |
 
 ## 7. Success criteria (MVP)
 

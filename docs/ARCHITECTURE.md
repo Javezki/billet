@@ -25,7 +25,7 @@ into good next-step suggestions.
 | Var | Default | Meaning |
 |---|---|---|
 | `BILLET_LLM_BASE_URL` | `http://localhost:8088/v1` | First-run seed only; the Settings UI (persisted) is the source of truth |
-| `BILLET_LLM_MODEL` | `llama3.1:8b` | Model tag / name as served by your endpoint |
+| `BILLET_LLM_MODEL` | *(empty)* | Model tag / name as served by your endpoint — pick one in Settings |
 | `BILLET_LLM_API_KEY` | *(empty)* | Only if your server requires one (LM Studio / vLLM often don't) |
 | `BILLET_LLM_TIMEOUT_S` | `30` | Fail fast so the UI never hangs on a sleeping model |
 | `BILLET_DB_PATH` | `./billet.db` | SQLite file |
@@ -33,17 +33,17 @@ into good next-step suggestions.
 ### Request flow
 
 1. `POST /contacts/{id}/suggestions` loads the contact + last 5 interactions.
-2. `build_prompt()` assembles a system prompt (role, rules: respect dislikes,
-   personal vs business tone, never invent facts) + a user prompt with the
-   profile rendered as plain text (see example below).
+2. `build_user_prompt()` renders the profile as plain text (see example below);
+   the system prompt in `llm.py` carries the role and rules (respect dislikes,
+   personal vs business tone, never invent facts).
 3. `LLMClient.complete()` POSTs to `{base}/chat/completions` with
-   `response_format: {"type": "json_object"}` (fall back to plain JSON parsing
-   if the server rejects it).
-4. `parse_suggestions()` validates against the schema; on failure, one retry
-   with a "reply with valid JSON only" nudge; on second failure, return
-   `503 agent_unavailable` with the raw error logged.
-5. Result is cached in `suggestions` and returned. UI renders title / detail /
-   draft message / rationale; Accept / Dismiss / Mark done updates `status`.
+   `temperature: 0.7`. No `response_format` is sent — local servers vary in
+   support, so `parse_suggestions()` tolerates fenced / padded JSON instead.
+4. On a parse failure, one retry asks for "ONLY the JSON object". On a second
+   failure (or any HTTP error), the endpoint returns `503 agent unavailable`.
+5. The result is saved as a suggestion set and returned. The UI renders title /
+   detail / draft / rationale; `GET /contacts/{id}/suggestions` serves the
+   latest cached set without calling the model.
 
 ### Example prompt (user message, condensed)
 
@@ -78,37 +78,23 @@ be short and copy-paste ready; never invent facts about them.
 - **Determinism-ish.** `temperature: 0.7` for variety, but the JSON schema and
   prompt are versioned (`PROMPT_VERSION`) so behaviour changes are deliberate.
 
-## Backend layout (Phase 1)
+## Backend layout
 
-```
-backend/
-├── pyproject.toml            # FastAPI, httpx, pydantic; dev: pytest, httpx
-├── .env.example
-├── app/
-│   ├── main.py               # FastAPI app, routes
-│   ├── models.py             # Pydantic schemas (contact, interaction, suggestion)
-│   ├── store.py              # SQLite layer (stdlib sqlite3, no ORM yet)
-│   ├── llm.py                # LLMClient + build_prompt + parse_suggestions
-│   └── agent.py              # suggestion service tying store + llm together
-└── tests/
-    ├── test_contacts.py      # CRUD, kind filter, validation
-    ├── test_llm.py           # prompt construction + JSON parsing (mocked HTTP)
-    └── test_suggestions.py   # endpoint with mocked LLMClient
-```
+The layout lives in [STRUCTURE.md](STRUCTURE.md). In short: `main.py` (routes),
+`models.py` (schemas), `store.py` (stdlib `sqlite3`, no ORM yet — promote only
+with a concrete need), `llm.py` (client + prompts + parsing). No separate
+`agent.py`: the suggestion flow is `main.py` → `llm.py` → `store.py`.
 
-Keep `store.py` on stdlib `sqlite3` until queries get complex — fewer moving
-parts for a single-user tool. Promote to SQLAlchemy only with a concrete need.
-
-## Frontend — React + Vite (decided)
+## Frontend — React + Vite
 
 SPA in `frontend/` (React 19 + TypeScript, react-router). In dev, Vite proxies
 `/api/*` to the FastAPI backend (`VITE_API_PROXY`, default `:8000`), so no CORS
 or baked-in API URL. The Settings page is the single place the LLM base URL,
-model, API key, and timeout are configured: `GET/PUT /settings/llm` (persisted
-in SQLite), `GET /settings/llm/models` (server-discovered merged with user-added
-custom models), `POST /settings/llm/test` (reachability check). The backend
-rebuilds its `LLMClient` from persisted settings on every request, so changes
-apply immediately.
+model, API key, and timeout are configured: `GET` / `PATCH` `/settings/llm`
+(persisted in SQLite), `GET /settings/llm/models` (server-discovered merged
+with user-added custom models), `POST /settings/llm/test` (reachability
+check). The backend rebuilds its `LLMClient` from persisted settings on every
+request, so changes apply immediately.
 
 ## Deployment
 

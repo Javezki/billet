@@ -2,13 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type Contact, type Interaction, type SuggestionSet, type Channel } from '../api'
 import ContactForm from '../components/ContactForm'
+import { Meters } from '../components/Meters'
 
 const CHANNELS: Channel[] = ['in_person', 'call', 'email', 'message', 'video', 'event', 'other']
 
 function ChipList({ label, items, kind }: { label: string; items: string[]; kind?: 'good' | 'bad' }) {
   return (
     <div>
-      <h3 style={{ marginBottom: 2 }}>{label}</h3>
+      <h3>{label}</h3>
       {items.length ? (
         <div className="chips">{items.map((i) => <span key={i} className={`chip ${kind ?? ''}`}>{i}</span>)}</div>
       ) : <p className="muted">None recorded yet.</p>}
@@ -62,11 +63,11 @@ export default function ContactDetailPage() {
   }
 
   if (error) return <div className="empty"><p className="error">{error}</p><Link to="/">← Back to contacts</Link></div>
-  if (!contact) return <p>Loading…</p>
+  if (!contact) return <p className="muted">Loading…</p>
 
   return (
     <>
-      <p><Link to="/">← All contacts</Link></p>
+      <Link className="back-link" to="/">← All contacts</Link>
       {editing ? (
         <div className="panel">
           <h2>Edit {contact.display_name}</h2>
@@ -74,21 +75,33 @@ export default function ContactDetailPage() {
             onSubmit={async (values) => { await api.updateContact(contact.id, values); setEditing(false); await load() }} />
         </div>
       ) : (
-        <div className="panel">
-          <span className={`badge ${contact.kind}`}>{contact.kind}</span>
-          <h2 style={{ margin: '8px 0 2px' }}>{contact.display_name}</h2>
-          <p className="muted" style={{ marginTop: 0 }}>
-            {[contact.title, contact.company, contact.location, contact.timezone].filter(Boolean).join(' · ') || 'No company / location yet'}
-          </p>
-          <p><strong>Closeness:</strong> {contact.closeness}/10 ({contact.closeness_tier}) &nbsp;·&nbsp;
-             <strong>Priority:</strong> {contact.priority}/10 &nbsp;·&nbsp;
-             <strong>Last contact:</strong> {contact.last_contact_at ? new Date(contact.last_contact_at).toLocaleDateString() : 'never logged'}</p>
-          <p className="muted">{[contact.email, contact.phone, contact.website].filter(Boolean).join(' · ') || ''}</p>
+        <div className="panel anim-in">
+          <div className="detail-head">
+            <div>
+              <span className={`badge ${contact.kind}`}>{contact.kind}</span>
+              <h2>{contact.display_name}</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                {[contact.title, contact.company].filter(Boolean).join(' · ') || 'No role or company yet'}
+              </p>
+              <div className="detail-facts">
+                {contact.location && <span>📍 {contact.location}{contact.timezone ? ` · ${contact.timezone}` : ''}</span>}
+                {contact.email && <span>✉ {contact.email}</span>}
+                {contact.phone && <span>☎ {contact.phone}</span>}
+                {contact.website && <span>{contact.website}</span>}
+              </div>
+            </div>
+            <div style={{ minWidth: 240 }}>
+              <Meters closeness={contact.closeness} priority={contact.priority} />
+              <p className="muted" style={{ margin: '10px 0 0' }}>
+                {contact.closeness_tier} · last contact {contact.last_contact_at ? new Date(contact.last_contact_at).toLocaleDateString() : 'never logged'}
+              </p>
+            </div>
+          </div>
           <ChipList label="Likes" items={contact.likes} kind="good" />
           <ChipList label="Dislikes" items={contact.dislikes} kind="bad" />
           <ChipList label="Traits" items={contact.traits} />
           {contact.notes && <><h3>Notes</h3><p>{contact.notes}</p></>}
-          <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+          <div className="form-actions">
             <button onClick={() => setEditing(true)}>Edit</button>
             <button className="danger" onClick={async () => { if (confirm(`Delete ${contact.display_name}?`)) { await api.deleteContact(contact.id); navigate('/') } }}>Delete</button>
           </div>
@@ -96,7 +109,7 @@ export default function ContactDetailPage() {
       )}
 
       <div className="panel">
-        <h2>✨ Agent suggestions</h2>
+        <h2>Agent suggestions</h2>
         <p className="muted">Asks your local LLM for concrete next steps based on likes, dislikes, traits and recent interactions.</p>
         <button className="primary" onClick={() => void askAgent()} disabled={suggesting}>
           {suggesting ? 'Thinking…' : suggestions ? 'Ask again' : 'Suggest next steps'}
@@ -139,7 +152,10 @@ export default function ContactDetailPage() {
         <h2>History</h2>
         {interactions.length === 0 && <p className="muted">No interactions logged yet.</p>}
         {interactions.map((i) => (
-          <p key={i.id}><strong>{new Date(i.occurred_at).toLocaleDateString()}</strong> · {i.channel} — {i.summary || i.notes || '(no summary)'}</p>
+          <div className="history-item" key={i.id}>
+            <time>{new Date(i.occurred_at).toLocaleDateString()}</time>
+            <div><span className="channel">{i.channel.replace('_', ' ')}</span><br />{i.summary || i.notes || '(no summary)'}</div>
+          </div>
         ))}
       </div>
     </>

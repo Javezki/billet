@@ -105,7 +105,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="panel" style={{ maxWidth: 760 }}>
+    <div className="panel anim-in" style={{ maxWidth: 760 }}>
       <h2>Local LLM settings</h2>
       <p className="muted">
         Billet talks to any OpenAI-compatible local server (Ollama, LM Studio, vLLM…)
@@ -116,35 +116,35 @@ export default function SettingsPage() {
       {message && <p>{message}</p>}
       {!settings ? <p>Loading…</p> : (
         <form onSubmit={save}>
-          <label>Base URL</label>
+          <div className="field"><label>Base URL</label>
           <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://localhost:8088/v1" />
-          <p className="muted">Tip: <code>http://localhost:8088</code> works too — <code>/v1</code> is added automatically.</p>
+          <p className="field-hint">Tip: <code>http://localhost:8088</code> works too — <code>/v1</code> is added automatically.</p></div>
 
-          <label>Active model</label>
+          <div className="field"><label>Active model</label>
           <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Pick one below, or type a model name" list="model-suggestions" />
           <datalist id="model-suggestions">
             {models.map((m) => <option key={m.id} value={m.id} />)}
-          </datalist>
+          </datalist></div>
 
           <div className="row">
-            <div>
+            <div className="field" style={{ marginBottom: 0 }}>
               <label>API key (optional)</label>
               <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
                      placeholder={settings.has_api_key ? '•••••••• (set — leave blank to keep)' : 'Leave blank if your server needs no key'} />
             </div>
-            <div>
+            <div className="field" style={{ marginBottom: 0 }}>
               <label>Timeout (seconds)</label>
               <input type="number" min={1} max={300} value={timeoutS} onChange={(e) => setTimeoutS(Number(e.target.value))} />
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
+          <div className="form-actions">
             <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
             <button type="button" onClick={() => void runTest()} disabled={busy}>Test connection</button>
-            <button type="button" onClick={() => void refresh()} disabled={busy}>Refresh models</button>
+            <button className="ghost" type="button" onClick={() => void refresh()} disabled={busy}>Refresh models</button>
           </div>
           {test && (
             <p className={test.ok ? '' : 'error'}>
-              {test.ok ? '✅' : '❌'} {test.message}
+              {test.ok ? 'Connected. ' : 'Not connected. '} {test.message}
               {test.latency_ms != null && ` (${test.latency_ms} ms)`}
             </p>
           )}
@@ -156,15 +156,15 @@ export default function SettingsPage() {
         <p className="muted">No models found yet. Check the base URL above, press <strong>Test connection</strong>, then <strong>Refresh models</strong> — or add a custom model below.</p>
       ) : (
         models.map((m) => (
-          <p key={m.id} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <span style={{ fontWeight: m.selected ? 700 : 400 }}>{m.id}</span>
+          <div key={m.id} className="model-row">
+            <span className="id" style={{ fontWeight: m.selected ? 700 : 400 }}>{m.id}</span>
             <span className="badge">{m.source}</span>
-            {m.selected ? <span className="badge">● active</span>
+            {m.selected ? <span className="badge">active</span>
               : <button disabled={busy} onClick={() => void selectModel(m.id)}>Use this model</button>}
             {m.source === 'custom' && (
-              <button disabled={busy} onClick={() => void removeCustomModel(m.id)}>Remove</button>
+              <button className="danger" disabled={busy} onClick={() => void removeCustomModel(m.id)}>Remove</button>
             )}
-          </p>
+          </div>
         ))
       )}
 
